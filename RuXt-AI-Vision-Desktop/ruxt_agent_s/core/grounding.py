@@ -142,8 +142,12 @@ class OmniParserV2Grounder:
         mode: str = "hybrid",
         endpoint: str = "",
         timeout: float = 10.0,
-        fast_mode: bool = True
+        fast_mode: bool = True,
+        use_ocr: bool = False,
+        ocr_max_boxes: int = 60
     ):
+        self.use_ocr = use_ocr
+        self.ocr_max_boxes = ocr_max_boxes
         self.screen_width = screen_width
         self.screen_height = screen_height
         self.mode = mode.lower()
@@ -291,13 +295,58 @@ class OmniParserV2Grounder:
         except Exception as e:
             logger.debug(f"UIA scan in hybrid mode notice: {e}")
 
+        # 1b. Windows OCR: label UIA boxes that have no name and add text the UIA tree misses
+        # (browser page content, canvas, Electron, remote desktop).
+        if self.use_ocr:
+            self._merge_ocr_lines(image, boxes)
+
         # 2. If UIA returned few elements (e.g. Chrome canvas, game, or non-UIA app),
         # perform lightweight PIL edge/contrast bounding box detection
         if len(boxes) < 8:
-            visual_boxes = self._detect_visual_components(image, start_id=box_id)
-            boxes.extend(visual_boxes[:(50 - len(boxes))])
+            visual_boxes = self._detect_visual_components(image, start_id=len(boxes))
+            boxes.extend(visual_boxes[:max(0, 50 - len(boxes))])
 
         return boxes
+
+    def _merge_ocr_lines(self, image: Image.Image, boxes: List[UIBox]) -> None:
+        """Merges OCR text lines into `boxes` in place (boxes keep ids equal to their index)."""
+        try:
+            from .ocr import get_windows_ocr
+            lines = get_windows_ocr().recognize(image)
+        except Exception as ex:
+            logger.debug(f"OCR merge skipped: {ex}")
+            return
+
+        added = 0
+        for line in lines:
+            x1, y1, x2, y2 = line.bbox
+            if x2 - x1 < 4 or y2 - y1 < 4:
+                continue
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            text = line.text[:40]
+
+            # An existing UIA box already covers this text: just name it if it has no label.
+            host = None
+            for b in boxes:
+                bx1, by1, bx2, by2 = b.bbox
+                if bx1 <= cx <= bx2 and by1 <= cy <= by2:
+                    host = b
+                    break
+            if host is not None:
+                if not host.label:
+                    host.label = text
+                continue
+
+            if added >= self.ocr_max_boxes:
+                break
+            boxes.append(UIBox(
+                box_id=len(boxes),
+                bbox=(x1, y1, x2, y2),
+                center=(cx, cy),
+                label=text,
+                element_type="text"
+            ))
+            added += 1
 
     def _detect_visual_components(self, image: Image.Image, start_id: int = 0) -> List[UIBox]:
         """Detects prominent rectangular UI components and icons using PIL filters."""

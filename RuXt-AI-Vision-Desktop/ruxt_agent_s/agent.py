@@ -62,7 +62,9 @@ class RuXtVisionAgent:
                 screen_height=screen_h,
                 mode=config.grounding.omniparser_mode,
                 endpoint=config.grounding.omniparser_endpoint,
-                fast_mode=getattr(config.grounding, "fast_mode", True)
+                fast_mode=getattr(config.grounding, "fast_mode", True),
+                use_ocr=getattr(config.grounding, "use_windows_ocr", True),
+                ocr_max_boxes=getattr(config.grounding, "ocr_max_boxes", 60)
             )
             if config.grounding.use_omniparser
             else None

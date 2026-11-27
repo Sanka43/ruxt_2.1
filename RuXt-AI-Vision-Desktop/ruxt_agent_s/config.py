@@ -14,6 +14,8 @@ class GroundingConfig(BaseModel):
     screenshot_max_width: int = 1280
     screenshot_max_height: int = 720
     fast_mode: bool = True
+    use_windows_ocr: bool = True
+    ocr_max_boxes: int = 60
 
 class ExecutionConfig(BaseModel):
     cursor_mode: str = "direct"

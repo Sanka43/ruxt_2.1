@@ -96,3 +96,39 @@ def test_hybrid_actions_executor():
     assert res_ctrl is False
     res_win = executor.focus_window("NonExistentRuXtDummyWindow123")
     assert res_win is False
+
+
+def test_hybrid_merges_windows_ocr_text_boxes(monkeypatch):
+    from ruxt_agent_s.core import ocr as ocr_mod
+
+    class FakeOcr:
+        def recognize(self, image):
+            return [
+                ocr_mod.OcrLine("Sign in", (100, 100, 220, 130)),
+                ocr_mod.OcrLine("Forgot password?", (100, 200, 300, 225)),
+            ]
+
+    monkeypatch.setattr(ocr_mod, "get_windows_ocr", lambda: FakeOcr())
+    grounder = OmniParserV2Grounder(screen_width=1280, screen_height=720, mode="hybrid", use_ocr=True)
+
+    existing = [UIBox(box_id=0, bbox=(90, 90, 230, 140), center=(160, 115), label="", element_type="button")]
+    grounder._merge_ocr_lines(Image.new("RGB", (1280, 720)), existing)
+
+    # Unnamed UIA button gets the OCR text; the uncovered line becomes a new text box.
+    assert existing[0].label == "Sign in"
+    assert len(existing) == 2
+    assert existing[1].box_id == 1
+    assert existing[1].label == "Forgot password?"
+    assert existing[1].element_type == "text"
+    assert existing[1].center == (200, 212)
+
+
+def test_ocr_disabled_does_not_call_engine(monkeypatch):
+    from ruxt_agent_s.core import ocr as ocr_mod
+
+    def boom():
+        raise AssertionError("OCR must not run when use_ocr=False")
+
+    monkeypatch.setattr(ocr_mod, "get_windows_ocr", boom)
+    grounder = OmniParserV2Grounder(screen_width=1280, screen_height=720, mode="hybrid", use_ocr=False)
+    grounder.parse_screen(Image.new("RGB", (640, 360), color=(255, 255, 255)), "")

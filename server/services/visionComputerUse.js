@@ -143,6 +143,7 @@ export async function getScreenDimensions() {
 }
 
 let activeBorderProcess = null;
+let borderExitHookInstalled = false;
 
 export function startScreenBorder() {
   if (activeBorderProcess) return;
@@ -155,9 +156,16 @@ export function startScreenBorder() {
       activeBorderProcess = spawn('powershell.exe', [
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
-        '-File', borderScript
-      ], { stdio: 'ignore', detached: true });
+        '-File', borderScript,
+        '-ParentPid', String(process.pid)
+      ], { stdio: 'ignore', detached: true, windowsHide: true });
       activeBorderProcess.unref();
+      if (!borderExitHookInstalled) {
+        borderExitHookInstalled = true;
+        process.on('exit', () => {
+          try { activeBorderProcess?.kill(); } catch (_) {}
+        });
+      }
       activeBorderProcess.on('exit', () => {
         activeBorderProcess = null;
       });

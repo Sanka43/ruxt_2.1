@@ -2,7 +2,8 @@ import { execSync, execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { acpService } from './acpService.js';
-import { execCliSync } from './safeExec.js';
+import { findClaudeCli, runClaudePrompt } from './claudeCli.js';
+import { CLI_PROVIDERS, findCli, runPrompt as runCliPrompt } from './cliBridge.js';
 import { mcpClientManager } from './mcpClientManager.js';
 import { runOpenAIToolLoop, runClaudeToolLoop, runGeminiToolLoop, summarizeToolEvents } from './toolLoops.js';
 import { callAntigravityHost } from './antigravityBridge.js';
@@ -116,6 +117,12 @@ export async function generateAIResponse({
           mcpTools,
           agentSlug
         });
+
+      case 'cursor':
+        if (mcpTools.length > 0) {
+          throw new Error(`${agentSlug} needs tool calling, which the Cursor Agent CLI bridge does not support here`);
+        }
+        return await callCursorCli({ systemPrompt, userMessage });
 
       case 'ollama':
       case 'local':
@@ -388,46 +395,26 @@ async function callClaude({ apiKey, model, systemPrompt, userMessage, history, i
   }
 
   // Fallback: Check if local 'claude' CLI is installed in user environment
+  let cliError = null;
   try {
-    const check = execFileSync('where.exe', ['claude'], { stdio: 'pipe' }).toString();
-    const claudeBin = check.trim().split(/\r?\n/).filter(Boolean)[0];
+    const { default: db } = await import('../db.js'); // lazy: keeps this module loadable without the native DB
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('claude_custom_path');
+    const claudeBin = findClaudeCli(row?.value || null);
     if (claudeBin) {
       // Prompt goes over stdin, never through a shell command line
       const promptCombined = `${systemPrompt}\n\nUser Question:\n${userMessage}`;
-      const output = execCliSync(claudeBin, ['-p'], { input: promptCombined, stdio: 'pipe', encoding: 'utf8', timeout: 30000 });
+      const output = await runClaudePrompt(claudeBin, promptCombined);
       return {
-        content: output.trim(),
+        content: output,
         provider: 'claude-cli',
         model: 'local-claude-cli'
       };
     }
-  } catch (_) {}
+  } catch (e) { cliError = e.message; }
 
-  throw new Error('Anthropic Claude API Key not configured and local Claude CLI not found.');
-}
-
-function findCodexCliBinary(customPath = null) {
-  if (customPath && fs.existsSync(customPath)) return customPath;
-  const userProfile = process.env.USERPROFILE || '';
-  const localAppData = process.env.LOCALAPPDATA || '';
-  const roamingAppData = process.env.APPDATA || '';
-
-  const cliNames = ['codex', 'codex.cmd', 'openai', 'openai.cmd'];
-  for (const name of cliNames) {
-    try {
-      const stdout = execSync(`where.exe ${name}`, { stdio: 'pipe', timeout: 1200 }).toString();
-      const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
-      if (lines.length > 0) return lines[0];
-    } catch (_) {}
-  }
-
-  const candidates = [
-    path.join(localAppData, 'Programs', 'codex', 'codex.exe'),
-    path.join(roamingAppData, 'npm', 'codex.cmd'),
-    path.join(userProfile, 'AppData', 'Roaming', 'npm', 'codex.cmd'),
-    path.join(localAppData, 'OpenAI', 'codex.exe')
-  ];
-  return candidates.find(c => c && fs.existsSync(c)) || null;
+  throw new Error(cliError
+    ? `Claude CLI failed: ${cliError}`
+    : 'Anthropic Claude API Key not configured and Claude Code CLI not found.');
 }
 
 function getCodexCachedToken() {
@@ -512,34 +499,36 @@ async function callOpenAI({ apiKey, model, systemPrompt, userMessage, history, i
   }
 
   // 3. Fallback: Execute via local 'codex' or 'openai' CLI subprocess
+  let cliError = null;
   try {
-    const codexBin = findCodexCliBinary();
+    const codexBin = await findBridgeCli('codex');
     if (codexBin) {
-      const promptCombined = `${systemPrompt}\n\nUser Question:\n${userMessage}`;
-      const cliOpts = { stdio: 'pipe', encoding: 'utf8', timeout: 45000 };
-      let output = '';
-      try {
-        output = execCliSync(codexBin, ['exec', promptCombined], cliOpts);
-      } catch (_) {
-        try {
-          output = execCliSync(codexBin, ['-p', promptCombined], cliOpts);
-        } catch (_) {
-          output = execCliSync(codexBin, [promptCombined], cliOpts);
-        }
-      }
-
-      if (output && output.trim()) {
-        return {
-          content: output.trim(),
-          provider: 'codex-cli',
-          model: 'local-codex-cli'
-        };
-      }
+      const output = await runBridgePrompt('codex', codexBin, `${systemPrompt}\n\nUser Question:\n${userMessage}`);
+      return { content: output, provider: 'codex-cli', model: 'local-codex-cli' };
     }
-  } catch (_) {}
+  } catch (e) { cliError = e.message; }
 
-  throw new Error('OpenAI / Codex API Key is missing and local Codex CLI is not authenticated.');
+  throw new Error(cliError
+    ? `Codex CLI failed: ${cliError}`
+    : 'OpenAI / Codex API Key is missing and the Codex CLI is not installed or signed in.');
 }
+
+// Cursor Agent CLI (prompt answered by the signed-in local agent)
+async function callCursorCli({ systemPrompt, userMessage }) {
+  const bin = await findBridgeCli('cursor');
+  if (!bin) throw new Error('Cursor Agent CLI not found. Install it and sign in under Settings → Model providers.');
+  const output = await runBridgePrompt('cursor', bin, `${systemPrompt}\n\nUser Question:\n${userMessage}`);
+  return { content: output, provider: 'cursor-cli', model: 'cursor-agent' };
+}
+
+async function findBridgeCli(id) {
+  const { default: db } = await import('../db.js'); // lazy: keeps this module loadable without the native DB
+  const key = CLI_PROVIDERS[id].settingKey;
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return findCli(id, row?.value || null);
+}
+
+const runBridgePrompt = (id, bin, prompt) => runCliPrompt(id, bin, prompt);
 
 // 4. Local Offline Ollama (DeepSeek, Llama 3, Qwen)
 async function callOllama({ hostUrl, model, systemPrompt, userMessage, history }) {

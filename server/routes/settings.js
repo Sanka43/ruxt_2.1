@@ -3,13 +3,24 @@ import db, { dbPath, dataDir } from '../db.js';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { execSync, spawn } from 'child_process';
+import { execSync, spawn, execFile } from 'child_process';
 import { maskSettings, isSecretSettingKey, isMaskedSecret } from '../services/secrets.js';
 import { redactSecrets, tailFile } from '../services/diagnostics.js';
 import { encryptionEnabled } from '../services/secretStore.js';
 import { desktopAutomationSupported } from '../services/platformGuard.js';
 import { loadSettingRows, encodeSettingForStorage } from '../services/secretStore.js';
 import { generateAIResponse, findAntigravityBinary, acpService } from '../services/aiProvider.js';
+import {
+  CLI_PROVIDERS, findCli, getSnapshot as getCliSnapshot, refreshSnapshot as refreshCliSnapshot,
+  invalidateSnapshot as invalidateCliSnapshot, validatePath as validateCliPath, startLogin as startCliLogin,
+  cancelLogin as cancelCliLogin, getLoginStatus as getCliLoginStatus, logout as cliLogout,
+  testCli, update as updateCli, readVersion as readCliVersion
+} from '../services/cliBridge.js';
+import {
+  findClaudeCli, getClaudeSnapshot, refreshClaudeSnapshot, invalidateClaudeSnapshot, validateClaudePath,
+  startClaudeLogin, submitClaudeLoginCode, cancelClaudeLogin, getClaudeLoginStatus, claudeLogout,
+  testClaudeCli, updateClaudeCli, readClaudeVersion
+} from '../services/claudeCli.js';
 
 const router = Router();
 
@@ -329,7 +340,7 @@ router.get('/acp-status', (req, res) => {
     const status = acpService.getStatus();
     const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('engine_status_antigravity');
     const configuredStatus = row?.value || 'connected';
-    const account = acpService.getAccountInfo();
+    const account = acpService.getAccountInfo(req.query?.customPath || null);
     res.json({
       success: true,
       ...status,
@@ -370,20 +381,29 @@ router.post('/antigravity/test', async (req, res) => {
       });
     }
 
+    const check = await acpService.validateBinaryPath(binary);
     let mode = 'acp';
+    let acpError = null;
     try {
       await acpService.ensureReady({ customBinaryPath: binary });
     } catch (acpErr) {
       mode = 'cli';
+      acpError = acpErr.message;
     }
 
     const latency = Date.now() - startTime;
+    const account = acpService.getAccountInfo(customPath);
+    const verTxt = check.version ? ` v${check.version}` : '';
     res.json({
       success: true,
       binaryPath: binary,
+      version: check.version || null,
       mode,
+      authenticated: account.authenticated,
       latencyMs: latency,
-      message: `Antigravity local engine connected successfully via ${mode.toUpperCase()} (${latency}ms)`
+      message: mode === 'acp'
+        ? `Antigravity${verTxt} connected via ACP (${latency}ms).`
+        : `Antigravity${verTxt} binary found, but the ACP session failed (${acpError}). ${account.authenticated ? 'Falling back to CLI mode.' : 'You are probably not signed in: use Add Google account.'}`
     });
   } catch (err) {
     res.status(500).json({
@@ -406,19 +426,22 @@ router.post('/antigravity/login', (req, res) => {
       });
     }
 
-    if (process.platform === 'win32') {
-      const isAgy = path.basename(binary).toLowerCase().startsWith('agy');
-      const startArgs = isAgy
-        ? ['/d', '/c', 'start', 'Antigravity Google Sign-in', binary, 'acp', '--login']
-        : ['/d', '/c', 'start', 'Antigravity IDE', binary];
-      spawn('cmd.exe', startArgs, { stdio: 'ignore', detached: true }).unref();
-    } else {
-      spawn(binary, ['acp', '--login'], { stdio: 'ignore', detached: true }).unref();
-    }
+    // Drop the old ACP session so the next one picks up the new account.
+    acpService.shutdown();
+    const state = acpService.startLogin(binary, (s) => {
+      if (s.success) {
+        db.prepare(`
+          INSERT INTO settings (key, value, updated_at) VALUES ('engine_status_antigravity', 'connected', CURRENT_TIMESTAMP)
+          ON CONFLICT(key) DO UPDATE SET value = 'connected', updated_at = CURRENT_TIMESTAMP
+        `).run();
+      }
+    });
 
     res.json({
       success: true,
-      message: 'Antigravity Google login process launched in terminal window. Follow prompt in terminal/browser to complete login.'
+      running: Boolean(state.running),
+      alreadyRunning: Boolean(state.alreadyRunning),
+      message: 'Sign in with Google in the browser, then paste the code Google shows you into RuXt.'
     });
   } catch (err) {
     res.status(500).json({
@@ -426,6 +449,210 @@ router.post('/antigravity/login', (req, res) => {
       error: err.message
     });
   }
+});
+
+// 2d-2d. Poll Google login progress
+router.get('/antigravity/login-status', (req, res) => {
+  const s = acpService.getLoginStatus();
+  res.json({
+    success: true,
+    running: Boolean(s.running),
+    done: Boolean(s.done),
+    loggedIn: Boolean(s.success),
+    error: s.error || null,
+    authUrl: s.running ? (s.authUrl || null) : null,
+    awaitingCode: Boolean(s.awaitingCode),
+    codeSent: Boolean(s.codeSent)
+  });
+});
+
+// 2d-2e2. Submit the Google authorization code (or full callback URL) pasted by the user
+router.post('/antigravity/login-code', (req, res) => {
+  const r = acpService.submitLoginCode(req.body?.code);
+  res.status(r.ok ? 200 : 400).json({ success: r.ok, error: r.error || null });
+});
+
+// 2d-2e. Cancel a running login
+router.post('/antigravity/login-cancel', (req, res) => {
+  acpService.cancelLogin();
+  res.json({ success: true });
+});
+
+// 2d-2f. Sign out (moves RuXt's token aside, keeps a .bak)
+router.post('/antigravity/logout', async (req, res) => {
+  try {
+    const customPath = req.body?.customPath || null;
+    const binary = acpService.findBinary(customPath) || findAntigravityBinary(customPath);
+    const result = await acpService.signOut(binary);
+    db.prepare(`
+      INSERT INTO settings (key, value, updated_at) VALUES ('engine_status_antigravity', 'connected', CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = 'connected', updated_at = CURRENT_TIMESTAMP
+    `).run();
+    res.json({
+      success: true,
+      method: result.method || 'token-backup',
+      backedUp: result.backedUp.length,
+      message: result.method === 'credential-store'
+        ? 'Signed out of Antigravity (the login in Windows Credential Manager was removed).'
+        : 'Signed out of Antigravity. The token was kept as a backup file.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 2d-2g. Validate a CLI path before saving it
+router.post('/antigravity/validate-path', async (req, res) => {
+  try {
+    res.json({ success: true, ...(await acpService.validateBinaryPath(req.body?.path)) });
+  } catch (err) {
+    res.status(500).json({ success: false, valid: false, reason: err.message });
+  }
+});
+
+// ---- Claude Code CLI bridge ----
+const claudeCustomPath = () => {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('claude_custom_path');
+  return row?.value || null;
+};
+
+router.get('/claude/status', async (req, res) => {
+  const bin = findClaudeCli(req.query.customPath || claudeCustomPath());
+  if (!bin) return res.json({ success: true, available: false });
+  await refreshClaudeSnapshot(bin);
+  const snapNow = getClaudeSnapshot(req.query.customPath || claudeCustomPath());
+  res.json({ success: true, available: true, binaryPath: bin, version: snapNow.version, loggedIn: snapNow.loggedIn, authMethod: snapNow.authMethod, email: snapNow.email });
+});
+
+router.post('/claude/validate-path', async (req, res) => {
+  try { res.json({ success: true, ...(await validateClaudePath(req.body?.path)) }); }
+  catch (err) { res.status(500).json({ success: false, valid: false, reason: err.message }); }
+});
+
+router.post('/claude/login', (req, res) => {
+  try {
+    const bin = findClaudeCli(req.body?.customPath || claudeCustomPath());
+    if (!bin) return res.status(404).json({ success: false, error: 'Claude Code CLI not found. Install it (https://claude.com/claude-code) or set the path.' });
+    const state = startClaudeLogin(bin, { mode: req.body?.mode === 'console' ? 'console' : 'claudeai' });
+    res.json({ success: true, running: Boolean(state.running), alreadyRunning: Boolean(state.alreadyRunning), message: 'Sign in with Claude in the browser. If Claude shows a code, paste it into RuXt.' });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+router.get('/claude/login-status', (req, res) => {
+  const s = getClaudeLoginStatus();
+  res.json({ success: true, running: Boolean(s.running), done: Boolean(s.done), loggedIn: Boolean(s.success), error: s.error || null, authUrl: s.running ? (s.authUrl || null) : null, awaitingCode: Boolean(s.awaitingCode), codeSent: Boolean(s.codeSent) });
+});
+
+router.post('/claude/login-code', (req, res) => {
+  const r = submitClaudeLoginCode(req.body?.code);
+  res.status(r.ok ? 200 : 400).json({ success: r.ok, error: r.error || null });
+});
+
+router.post('/claude/login-cancel', (req, res) => { cancelClaudeLogin(); res.json({ success: true }); });
+
+router.post('/claude/logout', async (req, res) => {
+  const bin = findClaudeCli(req.body?.customPath || claudeCustomPath());
+  if (!bin) return res.status(404).json({ success: false, error: 'Claude Code CLI not found.' });
+  const r = await claudeLogout(bin);
+  res.status(r.ok ? 200 : 500).json({ success: r.ok, error: r.ok ? null : (r.stderr || r.error || 'Sign out failed').slice(0, 300) });
+});
+
+router.post('/claude/test', async (req, res) => {
+  const bin = findClaudeCli(req.body?.customPath || claudeCustomPath());
+  if (!bin) return res.status(404).json({ success: false, error: 'Claude Code CLI not found.' });
+  const r = await testClaudeCli(bin);
+  invalidateClaudeSnapshot();
+  if (!r.ok) return res.status(502).json({ success: false, error: r.error });
+  res.json({ success: true, latencyMs: r.latencyMs, reply: r.reply, message: `Claude CLI answered in ${(r.latencyMs / 1000).toFixed(1)}s.` });
+});
+
+router.post('/claude/update', async (req, res) => {
+  const bin = findClaudeCli(req.body?.customPath || claudeCustomPath());
+  if (!bin) return res.status(404).json({ success: false, error: 'Claude Code CLI not found.' });
+  const r = await updateClaudeCli(bin);
+  const v = await readClaudeVersion(bin);
+  if (!r.ok) return res.status(500).json({ success: false, error: (r.stderr || r.error || 'Update failed').slice(0, 300), version: v.version });
+  res.json({ success: true, version: v.version, message: r.stdout.trim().split('\n').pop() || 'Update finished.' });
+});
+
+// ---- Generic CLI bridge (Codex, Cursor Agent): /cli/:id/... ----
+const cliProvider = (req, res, next) => {
+  const p = CLI_PROVIDERS[req.params.id];
+  if (!p) return res.status(404).json({ success: false, error: 'Unknown CLI provider' });
+  req.cli = p;
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(p.settingKey);
+  req.cliBin = findCli(p.id, req.body?.customPath || req.query?.customPath || row?.value || null);
+  next();
+};
+const needBin = (req, res) => {
+  if (req.cliBin) return false;
+  res.status(404).json({ success: false, error: `${req.cli.label} not found. Install it (${req.cli.installUrl}) or set the path.` });
+  return true;
+};
+
+router.get('/cli/:id/status', cliProvider, async (req, res) => {
+  if (!req.cliBin) return res.json({ success: true, available: false, label: req.cli.label, installUrl: req.cli.installUrl });
+  await refreshCliSnapshot(req.cli.id, req.cliBin);
+  const s = getCliSnapshot(req.cli.id, req.cliBin);
+  res.json({ success: true, available: true, label: req.cli.label, binaryPath: req.cliBin, version: s.version, loggedIn: s.loggedIn, authMethod: s.authMethod, email: s.email });
+});
+
+router.post('/cli/:id/validate-path', cliProvider, async (req, res) => {
+  try { res.json({ success: true, ...(await validateCliPath(req.cli.id, req.body?.path)) }); }
+  catch (err) { res.status(500).json({ success: false, valid: false, reason: err.message }); }
+});
+
+router.post('/cli/:id/login', cliProvider, (req, res) => {
+  if (needBin(req, res)) return;
+  try {
+    const state = startCliLogin(req.cli.id, req.cliBin, { mode: req.body?.mode });
+    res.json({ success: true, running: Boolean(state.running), alreadyRunning: Boolean(state.alreadyRunning), message: `Sign in to ${req.cli.label} in the browser; this page updates when it finishes.` });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+router.get('/cli/:id/login-status', cliProvider, (req, res) => {
+  const s = getCliLoginStatus(req.cli.id);
+  res.json({ success: true, running: Boolean(s.running), done: Boolean(s.done), loggedIn: Boolean(s.success), error: s.error || null, authUrl: s.running ? (s.authUrl || null) : null, deviceCode: s.running ? (s.deviceCode || null) : null, awaitingCode: Boolean(s.awaitingCode) });
+});
+
+router.post('/cli/:id/login-cancel', cliProvider, (req, res) => { cancelCliLogin(req.cli.id); res.json({ success: true }); });
+
+router.post('/cli/:id/logout', cliProvider, async (req, res) => {
+  if (needBin(req, res)) return;
+  const r = await cliLogout(req.cli.id, req.cliBin);
+  res.status(r.ok ? 200 : 500).json({ success: r.ok, error: r.ok ? null : (r.stderr || r.error || 'Sign out failed').slice(0, 300) });
+});
+
+router.post('/cli/:id/test', cliProvider, async (req, res) => {
+  if (needBin(req, res)) return;
+  const r = await testCli(req.cli.id, req.cliBin);
+  invalidateCliSnapshot(req.cli.id);
+  if (!r.ok) return res.status(502).json({ success: false, error: r.error });
+  res.json({ success: true, latencyMs: r.latencyMs, reply: r.reply, message: `${req.cli.label} answered in ${(r.latencyMs / 1000).toFixed(1)}s.` });
+});
+
+router.post('/cli/:id/update', cliProvider, async (req, res) => {
+  if (needBin(req, res)) return;
+  const r = await updateCli(req.cli.id, req.cliBin);
+  const v = await readCliVersion(req.cli.id, req.cliBin);
+  if (!r.ok) return res.status(500).json({ success: false, error: (r.stderr || r.error || 'Update failed').slice(0, 300), version: v.version });
+  res.json({ success: true, version: v.version, message: r.stdout.trim().split('\n').pop() || 'Update finished.' });
+});
+
+// 2d-2h. Update the CLI (agy update)
+router.post('/antigravity/update', (req, res) => {
+  const binary = acpService.findBinary(req.body?.customPath || null);
+  const base = binary ? path.basename(binary).toLowerCase() : '';
+  if (!binary || !base.startsWith('agy') || base.includes('server')) {
+    return res.status(404).json({ success: false, error: 'agy CLI not found, so it cannot be updated from here.' });
+  }
+  acpService.shutdown();
+  execFile(binary, ['update'], { timeout: 180000, windowsHide: true }, async (err, stdout, stderr) => {
+    const version = await acpService.readVersion(binary);
+    if (version) acpService.cachedVersion = version;
+    if (err) return res.status(500).json({ success: false, error: (String(stderr || err.message)).slice(0, 300), version });
+    res.json({ success: true, version, message: String(stdout || '').trim().split('\n').pop() || 'Update finished.' });
+  });
 });
 
 // Helper to find Codex CLI on the host machine
@@ -535,25 +762,32 @@ router.get('/providers-status', (req, res) => {
     const acpBinary = acpService.findBinary(settings.antigravity_custom_path);
     const agyBinary = findAntigravityBinary(settings.antigravity_custom_path);
     const hasAntigravity = Boolean(acpBinary || agyBinary);
-    const acpAccount = acpService.getAccountInfo();
+    const acpAccount = acpService.getAccountInfo(settings.antigravity_custom_path);
 
     const ready = [];
     const needsSetup = [];
 
     // 1. Google Gemini (Antigravity ACP Engine)
     if (hasAntigravity) {
-      const isAuth = acpAccount.authenticated || Boolean(acpAccount.email);
+      const isAuth = Boolean(acpAccount.authenticated);
+      const binPath = acpBinary || agyBinary;
+      if (!acpService.cachedVersion && !acpService.versionProbing) {
+        acpService.versionProbing = true;
+        acpService.readVersion(binPath).then(v => { if (v) acpService.cachedVersion = v; }).finally(() => { acpService.versionProbing = false; });
+      }
+      const login = acpService.getLoginStatus();
       ready.push({
         id: 'antigravity',
         name: 'Google Gemini (Antigravity)',
-        subtitle: acpAccount.email || (isAuth ? 'Connected via ACP' : `Local Engine Ready (${path.basename(agyBinary || acpBinary)})`),
-        email: acpAccount.email || (isAuth ? 'Authenticated Session' : 'Local IDE Engine Active'),
-        version: acpAccount.version ? `v${acpAccount.version}` : 'v1.5',
-        status: 'ready',
-        binaryPath: acpBinary || agyBinary,
+        subtitle: acpAccount.email || (isAuth ? 'Signed in with Google' : 'Not signed in'),
+        email: acpAccount.email || (isAuth ? 'Signed in (email not exposed by agy)' : null),
+        version: acpAccount.version ? `v${acpAccount.version}` : null,
+        status: isAuth ? 'ready' : 'signed_out',
+        binaryPath: binPath,
         type: 'acp',
         icon: 'antigravity',
-        authenticated: isAuth
+        authenticated: isAuth,
+        loginRunning: Boolean(login.running)
       });
     } else {
       needsSetup.push({
@@ -590,84 +824,95 @@ router.get('/providers-status', (req, res) => {
     }
 
     // 3. OpenAI / Codex (Supports both Cloud API Key and local Codex CLI)
-    const codexBin = findCodexBinary(settings.codex_custom_path);
-    const codexAuth = getCodexAuthInfo();
+    // Real Codex CLI only (VS Code and the python `openai` tool are not Codex).
+    const codexCli = getCliSnapshot('codex', settings.codex_custom_path);
     const hasOpenAiKey = settings.openai_api_key && settings.openai_api_key.trim().length > 5;
+    const codexSignedIn = codexCli.loggedIn === true;
 
-    if (hasOpenAiKey || codexBin || codexAuth.authenticated) {
-      const isCli = !hasOpenAiKey && (Boolean(codexBin) || codexAuth.authenticated);
+    if (hasOpenAiKey || (codexCli.binaryPath && codexCli.loggedIn !== false)) {
       ready.push({
         id: 'openai',
         name: 'OpenAI (GPT-4o & Codex)',
-        subtitle: hasOpenAiKey 
-          ? `Key: ${settings.openai_api_key.slice(0, 6)}...` 
-          : (codexAuth.email ? `${codexAuth.email} (Codex CLI)` : `Local Codex/VSCode CLI (${path.basename(codexBin || 'codex')})`),
-        email: hasOpenAiKey ? 'API Key Active' : (codexAuth.email || 'Codex Session Active'),
-        version: 'v4.0',
+        subtitle: hasOpenAiKey
+          ? `Key: ${settings.openai_api_key.slice(0, 6)}...`
+          : `Codex CLI (${path.basename(codexCli.binaryPath)})`,
+        email: hasOpenAiKey ? 'API Key Active' : (codexCli.email || (codexSignedIn ? 'Signed in with ChatGPT' : 'Checking sign-in…')),
+        version: codexCli.version ? `v${codexCli.version}` : null,
         status: 'ready',
-        type: isCli ? 'cli' : 'api',
+        type: hasOpenAiKey ? 'api' : 'cli',
         icon: 'openai',
-        binaryPath: codexBin,
-        authenticated: true
+        binaryPath: codexCli.binaryPath,
+        authenticated: hasOpenAiKey || codexSignedIn,
+        cli: { available: Boolean(codexCli.binaryPath), loggedIn: codexCli.loggedIn, authMethod: codexCli.authMethod }
       });
     } else {
       needsSetup.push({
         id: 'openai',
         name: 'OpenAI / Codex',
         vendor: 'OpenAI',
-        reason: 'No OpenAI API Key or Codex CLI detected on this PC.',
+        reason: codexCli.binaryPath ? 'Codex CLI found, but you are not signed in.' : 'No OpenAI API key or Codex CLI detected on this PC.',
         icon: 'openai',
-        apiKeyTarget: 'openai_api_key'
+        apiKeyTarget: 'openai_api_key',
+        cli: { available: Boolean(codexCli.binaryPath), loggedIn: codexCli.loggedIn, binaryPath: codexCli.binaryPath }
       });
     }
 
     // 4. Anthropic Claude (Supports both Cloud API Key and Claude Desktop / CLI)
-    const claudeBin = findClaudeBinary(settings.claude_custom_path);
+    // The real Claude Code CLI only: the Claude Desktop GUI exe cannot run `-p`.
+    const cli = getClaudeSnapshot(settings.claude_custom_path);
+    const claudeBin = cli.binaryPath;
     const hasClaudeKey = settings.anthropic_api_key && settings.anthropic_api_key.trim().length > 5;
-    if (hasClaudeKey || claudeBin) {
+    const cliSignedIn = cli.loggedIn === true;
+    if (hasClaudeKey || (claudeBin && cli.loggedIn !== false)) {
       ready.push({
         id: 'claude',
-        name: 'Anthropic Claude (Sonnet 3.7)',
-        subtitle: hasClaudeKey ? `Key: ${settings.anthropic_api_key.slice(0, 8)}...` : `Local Claude (${path.basename(claudeBin)})`,
-        email: hasClaudeKey ? 'API Key Active' : 'Claude Desktop / CLI Active',
-        version: 'v3.7',
+        name: 'Anthropic Claude',
+        subtitle: hasClaudeKey ? `Key: ${settings.anthropic_api_key.slice(0, 8)}...` : `Claude Code CLI (${path.basename(claudeBin)})`,
+        email: hasClaudeKey ? 'API Key Active' : (cli.email || (cliSignedIn ? 'Signed in with Claude' : 'Checking sign-in…')),
+        version: cli.version ? `v${cli.version}` : null,
         status: 'ready',
         type: hasClaudeKey ? 'api' : 'cli',
         icon: 'claude',
-        binaryPath: claudeBin
+        binaryPath: claudeBin,
+        cli: { available: Boolean(claudeBin), loggedIn: cli.loggedIn, authMethod: cli.authMethod }
       });
     } else {
       needsSetup.push({
         id: 'claude',
         name: 'Anthropic Claude',
         vendor: 'Anthropic',
-        reason: 'No Anthropic API Key or Claude CLI detected.',
+        reason: claudeBin ? 'Claude Code CLI found, but you are not signed in.' : 'No Anthropic API key or Claude Code CLI detected.',
         icon: 'claude',
-        apiKeyTarget: 'anthropic_api_key'
+        apiKeyTarget: 'anthropic_api_key',
+        cli: { available: Boolean(claudeBin), loggedIn: cli.loggedIn, binaryPath: claudeBin, version: cli.version ? `v${cli.version}` : null }
       });
     }
 
     // 5. Cursor AI (Agent & Editor)
-    const cursorBin = findCursorBinary(settings.cursor_custom_path);
-    if (cursorBin) {
+    // Only the Cursor Agent CLI counts: the editor (Cursor.exe / cursor.cmd) cannot answer prompts.
+    const cursorCli = getCliSnapshot('cursor', settings.cursor_custom_path);
+    if (cursorCli.binaryPath && cursorCli.loggedIn !== false) {
       ready.push({
         id: 'cursor',
-        name: 'Cursor AI (Agent & Editor)',
-        subtitle: `Local Agent Active (${path.basename(cursorBin)})`,
-        email: 'Local Cursor IDE Session',
-        version: 'v0.45+',
+        name: 'Cursor AI (Agent CLI)',
+        subtitle: `Cursor Agent CLI (${path.basename(cursorCli.binaryPath)})`,
+        email: cursorCli.email || (cursorCli.loggedIn ? 'Signed in with Cursor' : 'Checking sign-in…'),
+        version: cursorCli.version ? `v${cursorCli.version}` : null,
         status: 'ready',
         type: 'cli',
         icon: 'cursor',
-        binaryPath: cursorBin
+        binaryPath: cursorCli.binaryPath,
+        cli: { available: true, loggedIn: cursorCli.loggedIn, authMethod: cursorCli.authMethod }
       });
     } else {
       needsSetup.push({
         id: 'cursor',
         name: 'Cursor',
         vendor: 'Anysphere',
-        reason: 'Cursor IDE / CLI not detected on this machine.',
-        icon: 'cursor'
+        reason: cursorCli.binaryPath ? 'Cursor Agent CLI found, but you are not signed in.' : 'Cursor Agent CLI not detected (the Cursor editor alone is not enough).',
+        icon: 'cursor',
+        cliOnly: true,
+        cli: { available: Boolean(cursorCli.binaryPath), loggedIn: cursorCli.loggedIn, binaryPath: cursorCli.binaryPath }
       });
     }
 

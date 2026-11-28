@@ -6,6 +6,8 @@ import MarkdownRenderer from './components/MarkdownRenderer.jsx';
 import DesktopLiveOperatorCard from './components/DesktopLiveOperatorCard.jsx';
 import ToolApprovalPrompt from './components/ToolApprovalPrompt.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
+import HomeView from './components/HomeView.jsx';
+import Sidebar from './components/Sidebar.jsx';
 import { 
   Bot, 
   MessageSquare, 
@@ -2363,7 +2365,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen font-sans overflow-hidden select-none" style={{ backgroundColor: 'var(--theme-bg)', color: 'var(--theme-text-main)' }}>
+    <div className="rx-home rx-skin flex h-screen font-sans overflow-hidden select-none" style={{ backgroundColor: 'var(--rx-bg)', color: 'var(--rx-ink)' }}>
       {/* Toast Notification */}
       {notification && (
         <div className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl flex items-center gap-2 transition-all ${
@@ -2406,408 +2408,32 @@ export default function App() {
       )}
 
       {/* Left Sidebar */}
-      <aside className={`${isSidebarCollapsed ? 'w-16' : 'w-64 sm:w-68'} border-r backdrop-blur flex flex-col justify-between transition-all duration-300 select-none shrink-0`} style={{ backgroundColor: 'var(--theme-sidebar)', borderColor: 'var(--theme-border)' }}>
-        {isSidebarCollapsed ? (
-          /* Minimized Sidebar View (Dock Mode) */
-          <div className="p-2 flex-1 overflow-y-auto space-y-3.5 flex flex-col items-center">
-
-
-            {/* Agents Icon */}
-            <div className="flex flex-col items-center space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('agents');
-                  setSelectedAgentUi(null);
-                  setIsSidebarCollapsed(false);
-                }}
-                className={`w-8 h-8 rounded-lg flex items-center justify-center relative cursor-pointer transition ${
-                  activeTab === 'agents' && !selectedAgentUi
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'bg-indigo-500/10 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20'
-                }`}
-                title={`Home (${allSidebarAgents.length})`}
-              >
-                <Home className="w-4 h-4" />
-                <span className="absolute -top-1 -right-1 px-1 min-w-[12px] h-3 rounded-full bg-indigo-600 text-[8px] text-white font-bold flex items-center justify-center">
-                  {allSidebarAgents.length}
-                </span>
-              </button>
-
-              {/* Add Agent Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAgentToEdit(null);
-                  setIsAgentStudioOpen(true);
-                }}
-                className="w-7 h-7 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:text-indigo-400 hover:border-indigo-400 flex items-center justify-center transition cursor-pointer"
-                title="Build New Agent (Studio)"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="w-8 h-px bg-slate-200 dark:bg-slate-800/80" />
-
-            {/* Navigation Icons */}
-            <div className="flex flex-col items-center space-y-2.5">
-              {/* My Teams */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('teams');
-                  setSelectedAgentUi(null);
-                }}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition relative cursor-pointer ${
-                  activeTab === 'teams' && !selectedAgentUi
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-                title={`My Teams (${customTeams.length})`}
-              >
-                <Users className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
-                <span className="absolute -top-1 -right-1 px-1 min-w-[12px] h-3.5 rounded-full bg-slate-200 dark:bg-slate-700 text-[8px] text-slate-700 dark:text-slate-300 font-mono font-bold flex items-center justify-center">
-                  {customTeams.length}
-                </span>
-              </button>
-
-              {/* Orchestrated Tasks */}
-              <button
-                type="button"
-                onClick={() => { setActiveTab('tasks'); setSelectedAgentUi(null); }}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition relative cursor-pointer ${
-                  activeTab === 'tasks' && !selectedAgentUi
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-                title={`Orchestrated Tasks (${tasks.filter(t => t.status !== 'done').length} pending)`}
-              >
-                <CheckSquare className="w-4 h-4" />
-                <span className="absolute -top-1 -right-1 px-1 min-w-[12px] h-3.5 rounded-full bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 text-[8px] font-bold flex items-center justify-center">
-                  {tasks.filter(t => t.status !== 'done').length}
-                </span>
-              </button>
-
-              {/* Marketplace */}
-              <button
-                type="button"
-                onClick={() => { setActiveTab('marketplace'); setSelectedAgentUi(null); }}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition relative cursor-pointer ${
-                  activeTab === 'marketplace' && !selectedAgentUi
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-pink-500 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-                title={`Marketplace (${marketplaceAgents.length})`}
-              >
-                <ShoppingBag className="w-4 h-4 text-pink-500" />
-                <span className="absolute -top-1 -right-1 px-1 min-w-[12px] h-3.5 rounded-full bg-pink-500/20 text-pink-600 dark:text-pink-300 border border-pink-500/30 text-[8px] font-bold flex items-center justify-center">
-                  {marketplaceAgents.length}
-                </span>
-              </button>
-
-              {/* Board Room */}
-              <button
-                type="button"
-                onClick={() => setIsBoardRoomOpen(prev => !prev)}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition relative cursor-pointer ${
-                  isBoardRoomOpen
-                    ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-amber-500 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-                title="Board Room (LIVE)"
-              >
-                <Users className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 animate-pulse border border-slate-900" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="p-3.5 flex-1 overflow-y-auto space-y-3">
-            {/* Top Header with Minimize Button */}
-            <div className="flex items-center justify-end px-1 pb-1">
-              <button
-                type="button"
-                onClick={() => setIsSidebarCollapsed(true)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                title="Minimize Sidebar"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Navigation Links */}
-            <nav className="space-y-1">
-            {/* Agents Navigation Item (Clean - Fleet View) */}
-            <div className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
-              activeTab === 'agents' && !selectedAgentUi
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
-            }`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('agents');
-                  setSelectedAgentUi(null);
-                }}
-                className="flex items-center gap-3 flex-1 text-left cursor-pointer min-w-0"
-                title="Home"
-              >
-                <Home className={`w-4 h-4 shrink-0 ${activeTab === 'agents' && !selectedAgentUi ? 'text-white' : 'text-indigo-500 dark:text-indigo-400'}`} />
-                <span className="font-semibold truncate">Home</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ${
-                  activeTab === 'agents' && !selectedAgentUi
-                    ? 'bg-indigo-800/90 text-white'
-                    : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400'
-                }`}>
-                  {allSidebarAgents.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAgentToEdit(null);
-                  setIsAgentStudioOpen(true);
-                }}
-                className={`p-1 rounded-md transition cursor-pointer shrink-0 ml-1 ${
-                  activeTab === 'agents' && !selectedAgentUi
-                    ? 'text-white hover:bg-indigo-700/60'
-                    : 'text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-indigo-50 dark:hover:bg-indigo-600/30'
-                }`}
-                title="Build New Agent (Studio)"
-              >
-                <Plus className={`w-3.5 h-3.5 ${activeTab === 'agents' && !selectedAgentUi ? 'text-white' : 'text-indigo-500 dark:text-indigo-400'}`} />
-              </button>
-            </div>
-
-            {/* MY TEAMS Section with '+' Button in front */}
-            <div className="pt-1.5 pb-1">
-              <div 
-                onClick={() => {
-                  setActiveTab('teams');
-                  setSelectedAgentUi(null);
-                }}
-                className={`flex items-center justify-between px-3 py-1.5 rounded-xl cursor-pointer transition ${
-                  activeTab === 'teams' && !selectedAgentUi
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
-                }`}
-                title="View All Teams"
-              >
-                <div className="flex items-center gap-2">
-                  <Users className={`w-3.5 h-3.5 ${activeTab === 'teams' && !selectedAgentUi ? 'text-white' : 'text-indigo-500 dark:text-indigo-400'}`} />
-                  <span className={`text-[11px] font-bold uppercase tracking-wider ${activeTab === 'teams' && !selectedAgentUi ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}>
-                    MY TEAMS ({customTeams.length})
-                  </span>
-                </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsCreateTeamOpen(true);
-                  }}
-                  title="Create New Team (+)"
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center transition border shadow-xs ${
-                    activeTab === 'teams' && !selectedAgentUi
-                      ? 'bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-500'
-                      : 'bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-600 hover:text-white text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700/80 hover:border-indigo-500'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Teams List */}
-              <div className="space-y-1 pl-1 mt-1">
-                {customTeams.map(team => {
-                    const isExpanded = !!expandedTeams[team.id];
-                    const teamSpecialists = (team.agentSlugs || []).filter(s => s !== 'ruxt');
-                    return (
-                      <div key={team.id} className="rounded-xl overflow-hidden border border-transparent hover:border-slate-200 dark:hover:border-slate-800/80 transition">
-                        {/* Team Header Row */}
-                        <div
-                          onClick={() => toggleExpandTeam(team.id)}
-                          className={`group flex items-center justify-between px-2.5 py-1.5 rounded-xl cursor-pointer transition text-xs ${
-                            isExpanded 
-                              ? 'bg-indigo-50 dark:bg-slate-800/60 text-indigo-900 dark:text-white border border-indigo-200/80 dark:border-slate-700/60 shadow-xs' 
-                              : 'hover:bg-slate-100 dark:hover:bg-slate-800/40 text-slate-700 dark:text-slate-300'
-                          }`}
-                          title={`Click to view agents in ${team.title}`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {isExpanded ? (
-                              <ChevronDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 transition" />
-                            ) : (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0 transition" />
-                            )}
-                            <div className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0" />
-                            <span className="font-semibold text-[11px] truncate">{team.title}</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/15 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-mono font-bold border border-indigo-200 dark:border-indigo-500/30">
-                              {teamSpecialists.length}
-                            </span>
-                            <button
-                              onClick={(e) => promptDeleteTeam(team, e)}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition"
-                              title="Delete squad"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Expanded Agent List for this Team */}
-                        {isExpanded && (
-                          <div className="pl-3 pr-1 py-1 space-y-1 bg-indigo-50/40 dark:bg-slate-950/50 border-l-2 border-indigo-500/40 ml-3 my-1 rounded-r-xl animate-in fade-in duration-150">
-                            {/* Team Dispatch Button (RuXt Leader orchestrates) */}
-                            <button
-                              onClick={() => handleStartTeamChat(team)}
-                              className="w-full flex items-center justify-center gap-1.5 py-1 px-2 mb-1 rounded-lg bg-indigo-100/70 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/35 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-[10px] font-semibold transition"
-                              title="Initiate group dispatch chat session with RuXt leading this squad"
-                            >
-                              <MessageSquare className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
-                              <span>Dispatch with RuXt Leader</span>
-                            </button>
-
-                            {/* Specialist Agents in this Team */}
-                            {teamSpecialists.map(slug => {
-                              const agent = specialistAgents.find(a => a.slug === slug) || { 
-                                slug, 
-                                name: slug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()), 
-                                role: 'Specialist', 
-                                avatar: '/ruxt-logo.png' 
-                              };
-                              const isCurrent = activeSession?.agent_id === agent.slug;
-                              return (
-                                <button
-                                  key={slug}
-                                  onClick={() => handleOpenAgentChat(agent.slug, `Chat with ${agent.name} (${team.title})`)}
-                                  className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left transition ${
-                                    isCurrent && activeTab === 'chat'
-                                      ? 'bg-indigo-600/20 dark:bg-indigo-600/30 text-indigo-950 dark:text-white font-medium'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/50'
-                                  }`}
-                                  title={`${agent.name} • ${agent.role}`}
-                                >
-                                  <div className="relative shrink-0">
-                                    <img
-                                      src={agent.avatar || getAgentAvatar(agent.slug)}
-                                      alt={agent.name}
-                                      className="w-4 h-4 rounded-md object-cover bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-300 dark:ring-slate-700"
-                                      onError={(e) => {
-                                        if (!e.currentTarget.src.includes('ruxt-logo.png')) {
-                                          e.currentTarget.src = '/ruxt-logo.png';
-                                        }
-                                      }}
-                                    />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-medium text-[10px] text-slate-800 dark:text-slate-200 truncate leading-tight">
-                                      {agent.name}
-                                    </div>
-                                    <div className="text-[8px] text-slate-500 truncate leading-tight">{agent.role}</div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                }
-              </div>
-            </div>
-
-            <button
-              onClick={() => { setActiveTab('tasks'); setSelectedAgentUi(null); }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                activeTab === 'tasks' && !selectedAgentUi
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <CheckSquare className="w-4 h-4" />
-              Orchestrated Tasks
-              <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
-                {tasks.filter(t => t.status !== 'done').length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => { setActiveTab('marketplace'); setSelectedAgentUi(null); }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                activeTab === 'marketplace' && !selectedAgentUi
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <ShoppingBag className="w-4 h-4 text-pink-500" />
-                Marketplace (Talent Hub)
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
-                {marketplaceAgents.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setIsBoardRoomOpen(prev => !prev)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                isBoardRoomOpen
-                  ? 'bg-gradient-to-r from-amber-500/20 to-indigo-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <Users className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                Board Room
-              </span>
-              <span className="flex items-center gap-1.5 text-[9px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-                LIVE
-              </span>
-            </button>
-          </nav>
-        </div>
-        )}
-
-        {/* Bottom Actions: Workspace Settings */}
-        {isSidebarCollapsed ? (
-          <div className="p-2 border-t border-slate-200 dark:border-slate-800/60 flex flex-col items-center">
-            <button
-              type="button"
-              onClick={() => openSettings('overview')}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition relative cursor-pointer group"
-              title="Workspace Settings (PRO)"
-            >
-              <Settings className="w-4 h-4 text-indigo-500 dark:text-indigo-400 group-hover:rotate-45 transition-transform" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500" />
-            </button>
-          </div>
-        ) : (
-          <div className="p-3 border-t border-slate-200 dark:border-slate-800/60">
-            <button
-              onClick={() => openSettings('overview')}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-all border border-slate-200 dark:border-transparent hover:border-slate-300 dark:hover:border-slate-700/80 shadow-xs"
-            >
-              <span className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
-                Workspace Settings
-              </span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 font-bold border border-indigo-500/30">
-                PRO
-              </span>
-            </button>
-          </div>
-        )}
-      </aside>
+      <Sidebar
+        collapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+        activeTab={activeTab}
+        selectedAgentUi={selectedAgentUi}
+        onGoto={(tab) => { setActiveTab(tab); setSelectedAgentUi(null); }}
+        pendingTasks={tasks.filter(t => t.status !== 'done').length}
+        specialistCount={allSidebarAgents.length}
+        marketplaceCount={marketplaceAgents.length}
+        customTeams={customTeams}
+        expandedTeams={expandedTeams}
+        onToggleTeam={toggleExpandTeam}
+        onDeleteTeam={promptDeleteTeam}
+        onStartTeamChat={handleStartTeamChat}
+        onCreateTeam={() => setIsCreateTeamOpen(true)}
+        specialistAgents={specialistAgents}
+        activeSession={activeSession}
+        onOpenAgentChat={handleOpenAgentChat}
+        isBoardRoomOpen={isBoardRoomOpen}
+        onToggleBoardRoom={() => setIsBoardRoomOpen(prev => !prev)}
+        onOpenSettings={openSettings}
+        onCreateAgent={() => { setAgentToEdit(null); setIsAgentStudioOpen(true); }}
+      />
 
       {/* Main Content Viewport */}
-      <main className="flex-1 flex flex-col overflow-hidden transition-colors duration-250" style={{ backgroundColor: 'var(--theme-bg)' }}>
+      <main className="flex-1 flex flex-col overflow-hidden transition-colors duration-250" style={{ backgroundColor: 'var(--rx-bg)' }}>
         {activeTab === 'settings' && !selectedAgentUi ? (
           <SettingsView
             settings={settings}
@@ -2907,65 +2533,59 @@ export default function App() {
             /* ============================================================ */
             <div className="space-y-6 max-w-6xl mx-auto">
               {/* Banner */}
-              <div className="p-6 rounded-3xl bg-gradient-to-r from-indigo-950/80 via-purple-950/50 to-slate-900 border border-indigo-500/30 shadow-2xl relative overflow-hidden">
-                <div className="relative z-10 max-w-2xl">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mb-3">
-                    <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-                    Human Persona Architecture
-              </div>
-                  <h3 className="text-2xl font-black text-white mb-2">
-                    Hire World-Class Digital Specialists
+              <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div className="max-w-2xl">
+                  <h3 className="text-4xl font-extrabold tracking-[-0.035em] text-slate-900 dark:text-white mb-2">
+                    Find a specialist
                   </h3>
-                  <p className="text-xs text-slate-300 leading-relaxed mb-4">
-                    Managed and orchestrated by <strong>RuXt</strong>, your central team leader. Every specialist has a distinct human personality, standards, and skill instructions.
+                  <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Hire someone who has done this before. Every specialist has their own experience and standards, and RuXt keeps the whole team on track.
                   </p>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAgentToEdit(null);
-                        setIsAgentStudioOpen(true);
-                      }}
-                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-md shadow-pink-600/30"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Build Custom Agent (Studio)
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isImportingPackage}
-                      onClick={() => ruxtFileInputRef.current?.click()}
-                      className="px-4 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-white text-xs font-semibold transition flex items-center gap-1.5 border border-slate-700 shadow-md disabled:opacity-50"
-                      title="Import and install any .ruxt agent package"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-indigo-400" />
-                      {isImportingPackage ? 'Importing...' : 'Import .ruxt Package'}
-                    </button>
-
-                    <a
-                      href="/hub"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition flex items-center gap-1.5"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Web Hub
-                    </a>
-                  </div>
-            </div>
-          </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgentToEdit(null);
+                      setIsAgentStudioOpen(true);
+                    }}
+                    className="min-h-[44px] px-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Create your own
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isImportingPackage}
+                    onClick={() => ruxtFileInputRef.current?.click()}
+                    className="min-h-[44px] px-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-sm font-bold transition flex items-center gap-2 border border-slate-200 dark:border-slate-700 disabled:opacity-50"
+                    title="Add a specialist from a .ruxt package file"
+                  >
+                    <Upload className="w-4 h-4" />
+                    {isImportingPackage ? 'Adding…' : 'Add from a file'}
+                  </button>
+                  <a
+                    href="/hub"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-h-[44px] px-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-sm font-bold transition flex items-center gap-2 border border-slate-200 dark:border-slate-700"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    Web hub
+                  </a>
+                </div>
+              </div>
 
               {/* Search & Category Filter Controls */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="relative flex-1 w-full">
-                  <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400 dark:text-slate-500" />
+                <div className="relative w-full sm:w-72 shrink-0">
+                  <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400 dark:text-slate-500" />
                   <input
                     type="text"
                     value={marketplaceSearch}
                     onChange={(e) => setMarketplaceSearch(e.target.value)}
-                    placeholder="Search specialists (e.g., RuXt, Frontend, React, Tax, PHP)..."
-                    className="w-full bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition shadow-xs"
+                    placeholder="Search by name or skill"
+                    className="w-full bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-full pl-10 pr-4 min-h-[44px] text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition shadow-xs"
                   />
             </div>
 
@@ -2974,13 +2594,13 @@ export default function App() {
                     <button
                       key={cat}
                       onClick={() => setMarketplaceFilter(cat)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
+                      className={`min-h-[40px] px-4 rounded-full text-sm font-semibold transition whitespace-nowrap ${
                         marketplaceFilter === cat
-                          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                          ? 'bg-[var(--rx-ink)] text-[var(--rx-bg)]'
                           : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs'
                       }`}
                     >
-                      {cat === 'all' ? 'All Roles' : cat}
+                      {cat === 'all' ? 'Everyone' : cat}
                     </button>
                   ))}
             </div>
@@ -3012,7 +2632,7 @@ export default function App() {
                               src={agent.avatar}
                               alt={agent.name}
                               onError={(e) => { e.target.src = '/ruxt-logo.png'; }}
-                              className={`w-16 h-16 rounded-2xl object-cover shadow-md bg-slate-100 dark:bg-slate-800 ring-2 ${
+                              className={`w-16 h-16 rounded-full object-cover shadow-md bg-slate-100 dark:bg-slate-800 ring-2 ${
                                 agent.slug === 'ruxt' ? 'ring-amber-400/70' : 'ring-indigo-500/30 group-hover:ring-indigo-500/70'
                               } transition`}
                             />
@@ -3076,9 +2696,9 @@ export default function App() {
                           <div className="flex-1 flex gap-2">
                             <button
                               onClick={() => handleCreateSession(agent.slug, `Coordinate with ${agent.name}`)}
-                              className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition text-center shadow-md shadow-indigo-600/20"
+                              className="flex-1 min-h-[44px] rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition text-center"
                             >
-                              {agent.slug === 'ruxt' ? 'Command Leader' : 'Collaborate'}
+                              {agent.slug === 'ruxt' ? 'Talk to RuXt' : `Work with ${(agent.name || '').split(' ')[0]}`}
                             </button>
                             <span className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold flex items-center justify-center">
                               <Check className="w-3.5 h-3.5" />
@@ -3088,17 +2708,17 @@ export default function App() {
                           <button
                             onClick={() => handleInstallAgent(agent.slug)}
                             disabled={installingSlug === agent.slug}
-                            className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/30"
+                            className="flex-1 min-h-[44px] rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-bold transition flex items-center justify-center gap-1.5"
                           >
                             {installingSlug === agent.slug ? (
                               <>
                                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                                Hiring Agent...
+                                Hiring…
                               </>
                             ) : (
                               <>
                                 <UserCheck className="w-3.5 h-3.5" />
-                                Hire / 1-Click Install
+                                Hire
                               </>
                             )}
                           </button>
@@ -3118,7 +2738,7 @@ export default function App() {
                           title="View Full Profile & Bio"
                           className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium transition"
                         >
-                          Bio
+                          Meet
                         </button>
 
                         {agent.isInstalled && agent.slug !== 'ruxt' && (
@@ -3293,177 +2913,28 @@ export default function App() {
           </div>
         </div>
           ) : activeTab === 'agents' ? (
-            /* Autonomous Agent Fleet - Modern 5-Column Grid View */
-            <div className="space-y-6 max-w-[1700px] mx-auto w-full">
-              {/* Fleet Header */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800/80">
-                <div className="flex items-center gap-3">
-                  {isSidebarCollapsed && (
-                    <button
-                      type="button"
-                      onClick={() => setIsSidebarCollapsed(false)}
-                      className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-indigo-600 hover:text-white text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 transition flex items-center justify-center shadow-xs cursor-pointer shrink-0 group"
-                      title="Expand Sidebar"
-                    >
-                      <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-400 group-hover:text-white transition" />
-                    </button>
-                  )}
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-600/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0 shadow-sm">
-                    <Bot className="w-6 h-6 text-indigo-400" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Autonomous Agent Fleet</h3>
-                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-mono font-bold border border-indigo-500/30">
-                        {allSidebarAgents.length} Agents Available
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 font-medium border border-emerald-500/20 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        Engine Online
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Select any specialist to launch an instant chat session, calibrate personas in Studio, or inspect custom UI canvases.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                  <button
-                    onClick={fetchAllData}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 text-xs font-semibold transition flex items-center gap-2 shadow-xs cursor-pointer"
-                    title="Refresh Agent Team"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Scan & Refresh</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setAgentToEdit(null);
-                      setIsAgentStudioOpen(true);
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-                    title="Build New Custom Agent in Studio"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Create Agent</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('marketplace')}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/30 transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Talent Marketplace</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Search & Category Filter Bar */}
-              <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-                {/* Search Input */}
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={agentFleetSearch}
-                    onChange={(e) => setAgentFleetSearch(e.target.value)}
-                    placeholder="Search specialists by name, role, skills or description..."
-                    className="w-full pl-9 pr-9 py-2 rounded-xl bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-xs focus:outline-none focus:border-indigo-500 transition"
-                  />
-                  {agentFleetSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setAgentFleetSearch('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Category Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-                  {fleetCategories.map((category) => {
-                    const isSelected = agentFleetFilter === category;
-                    const label = category === 'all' ? 'All Roles' : category;
-                    return (
-                      <button
-                        key={category}
-                        type="button"
-                        onClick={() => setAgentFleetFilter(category)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-indigo-600 text-white shadow-xs'
-                            : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3-Column Agents Grid */}
-              {filteredFleetAgents.length === 0 ? (
-                <div className="p-12 text-center rounded-3xl bg-slate-900/40 border border-slate-800/80 flex flex-col items-center justify-center space-y-4">
-                  <div className="w-14 h-14 rounded-2xl bg-indigo-950/60 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-                    <Users className="w-7 h-7" />
-                  </div>
-                  <div>
-                    <h4 className="text-base font-bold text-white">No Specialists Found</h4>
-                    <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                      {agentFleetSearch
-                        ? `No agent matched your search "${agentFleetSearch}". Try clearing your filters.`
-                        : 'No specialist agents available matching the selected category.'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 pt-2">
-                    <button
-                      onClick={() => {
-                        setAgentFleetSearch('');
-                        setAgentFleetFilter('all');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shadow-md shadow-indigo-600/20"
-                    >
-                      Reset Filters
-                    </button>
-                    <button
-                      onClick={() => setActiveTab('marketplace')}
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition border border-slate-700/60"
-                    >
-                      Browse Talent Marketplace
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-3.5">
-                  {filteredFleetAgents.map((agent) => {
-                    const isLeader = agent.slug === 'ruxt' || agent.isLeader;
-                    return (
-                      <FleetAgentCard
-                        key={agent.slug}
-                        agent={agent}
-                        isLeader={isLeader}
-                        onOpenChat={() => {
-                          if (isLeader) {
-                            handleOpenRuxtChat();
-                          } else {
-                            handleOpenAgentChat(agent.slug, `Chat with ${agent.name}`);
-                          }
-                        }}
-                        onOpenUi={() => setSelectedAgentUi(agent)}
-                        onEdit={() => {
-                          setAgentToEdit(agent);
-                          setIsAgentStudioOpen(true);
-                        }}
-                        onUninstall={() => handleUninstallAgent(agent.slug)}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <HomeView
+              agents={filteredFleetAgents}
+              tasks={tasks}
+              sessions={sessions}
+              search={agentFleetSearch}
+              onSearchChange={setAgentFleetSearch}
+              categoryFilter={agentFleetFilter}
+              onCategoryChange={setAgentFleetFilter}
+              categories={fleetCategories}
+              onStartRequest={async (text) => {
+                await handleOpenRuxtChat();
+                setInputMessage(text);
+              }}
+              onOpenChat={async (agent) => {
+                if (agent.slug === 'ruxt' || agent.isLeader) await handleOpenRuxtChat();
+                else await handleOpenAgentChat(agent.slug, `Chat with ${agent.name}`);
+              }}
+              onOpenProfile={(agent) => setSelectedAgentUi(agent)}
+              onCreateAgent={() => { setAgentToEdit(null); setIsAgentStudioOpen(true); }}
+              onOpenMarketplace={() => setActiveTab('marketplace')}
+              onOpenTasks={() => { setActiveTab('tasks'); setSelectedAgentUi(null); }}
+            />
           ) : activeTab === 'teams' ? (
             /* Specialist Teams & Squads View */
             <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -3485,13 +2956,13 @@ export default function App() {
                   </div>
                   <div>
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Specialist Teams & Squads</h3>
+                      <h3 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-[-0.035em]">My teams</h3>
                       <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-mono font-bold border border-indigo-500/30">
-                        {customTeams.length} Squads Active
+                        {customTeams.length} {customTeams.length === 1 ? "team" : "teams"}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Orchestrate multi-specialist squads led by RuXt to collaborate across strategy, coding, design, and operations.
+                      Put a few specialists together so they work on a job as one. RuXt keeps everyone on track.
                     </p>
                   </div>
                 </div>
@@ -3500,10 +2971,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsCreateTeamOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/30 transition flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Create Squad</span>
+                    <span>New team</span>
                   </button>
                   <button
                     type="button"
@@ -3511,10 +2982,10 @@ export default function App() {
                       setActiveTab('agents');
                       setSelectedAgentUi(null);
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 text-xs font-semibold transition flex items-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-full bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 text-sm font-bold transition flex items-center gap-2 cursor-pointer"
                   >
                     <Home className="w-3.5 h-3.5" />
-                    <span>View All Agents</span>
+                    <span>Back to home</span>
                   </button>
                 </div>
               </div>
@@ -3526,18 +2997,18 @@ export default function App() {
                     <Users className="w-7 h-7" />
                   </div>
                   <div>
-                    <h4 className="text-base font-bold text-slate-900 dark:text-white">No Custom Teams Created Yet</h4>
+                    <h4 className="text-base font-bold text-slate-900 dark:text-white">You have no teams yet</h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-                      Build your first multi-agent squad to delegate complex goals across multiple specialist personas seamlessly.
+                      Pick a few specialists and give them a job to do together. It only takes a minute.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsCreateTeamOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Create Your First Squad</span>
+                    <span>Create your first team</span>
                   </button>
                 </div>
               ) : (
@@ -3547,7 +3018,7 @@ export default function App() {
                     return (
                       <div
                         key={team.id}
-                        className="rounded-2xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800/80 p-5 shadow-xs flex flex-col justify-between hover:border-indigo-500/50 hover:shadow-md transition group"
+                        className="rounded-3xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800/80 p-6 flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-xl transition group"
                       >
                         <div>
                           {/* Card Header */}
@@ -3561,7 +3032,7 @@ export default function App() {
                                   {team.title}
                                 </h4>
                                 <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
-                                  {teamSpecialists.length} Specialists + RuXt Lead
+                                  {teamSpecialists.length} specialists, led by RuXt
                                 </span>
                               </div>
                             </div>
@@ -3570,7 +3041,7 @@ export default function App() {
                               type="button"
                               onClick={(e) => promptDeleteTeam(team, e)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition cursor-pointer"
-                              title="Delete squad"
+                              title="Remove this team"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -3586,7 +3057,7 @@ export default function App() {
                           {/* Member Agents Pill List */}
                           <div className="space-y-2 mb-4">
                             <span className="text-[10px] font-mono font-medium text-slate-400 uppercase tracking-wider block">
-                              Squad Members
+                              Who is on it
                             </span>
                             <div className="flex flex-wrap gap-1.5">
                               {/* RuXt Leader Pill */}
@@ -3596,7 +3067,7 @@ export default function App() {
                                   alt="RuXt"
                                   className="w-4 h-4 rounded-full object-cover"
                                 />
-                                <span>RuXt (Lead)</span>
+                                <span>RuXt (leader)</span>
                               </div>
 
                               {/* Specialist Pills */}
@@ -3626,11 +3097,11 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => handleStartTeamChat(team)}
-                            className="flex-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
-                            title="Dispatch Squad Chat"
+                            className="flex-1 min-h-[44px] px-4 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+                            title="Talk to the whole team"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Dispatch Squad Chat</span>
+                            <span>Talk to the team</span>
                           </button>
                         </div>
                       </div>
@@ -3644,14 +3115,14 @@ export default function App() {
             <div className="h-full w-full flex-1 flex flex-row min-h-0 overflow-hidden bg-transparent">
               {/* Integrated Chat History Drawer (Left Side of Chat Canvas) */}
               {isChatHistoryOpen && (
-                <div className="w-72 sm:w-80 h-full flex flex-col min-h-0 border-r border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-slate-900/95 backdrop-blur-md shrink-0 animate-in slide-in-from-left duration-200 z-10 select-none">
+                <div className="rx-home w-72 sm:w-80 h-full flex flex-col min-h-0 border-r border-[var(--rx-line)] bg-[var(--rx-side)] shrink-0 animate-in slide-in-from-left duration-200 z-10 select-none">
                   {/* Top Bar: Title & Toggle */}
                   <div className="h-12 px-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2">
                       <div className="w-6 h-6 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
                         <History className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-xs font-bold text-slate-800 dark:text-white">Chat History</span>
+                      <span className="text-sm font-extrabold text-[var(--rx-ink)]">Past chats</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono font-medium">
                         {sessions.length}
                       </span>
@@ -3671,10 +3142,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleStartNewSession(activeSession?.agent_id || 'ruxt')}
-                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm shadow-indigo-600/20 transition cursor-pointer"
+                      className="w-full min-h-[44px] px-3 rounded-full bg-[var(--rx-green)] hover:brightness-110 text-white text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>New Conversation</span>
+                      <span>New chat</span>
                     </button>
 
                     <div className="relative">
@@ -3683,8 +3154,8 @@ export default function App() {
                         type="text"
                         value={chatHistorySearch}
                         onChange={(e) => setChatHistorySearch(e.target.value)}
-                        placeholder="Search conversations..."
-                        className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 text-xs focus:outline-none focus:border-indigo-500 transition"
+                        placeholder="Search past chats"
+                        className="w-full min-h-[40px] pl-8 pr-7 rounded-full bg-[var(--rx-card)] border border-[var(--rx-line)] text-[var(--rx-ink)] placeholder:text-[var(--rx-muted)] text-sm focus:outline-none focus:border-[var(--rx-green)] transition"
                       />
                       {chatHistorySearch && (
                         <button
@@ -3734,18 +3205,18 @@ export default function App() {
                                     onClick={() => handleSelectSession(sess)}
                                     className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition text-xs ${
                                       isActive
-                                        ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-950 dark:text-white font-medium border border-indigo-200 dark:border-indigo-500/40 shadow-xs'
-                                        : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 border border-transparent'
+                                        ? 'bg-[var(--rx-card)] text-[var(--rx-ink)] font-semibold border border-[var(--rx-green)]'
+                                        : 'hover:bg-[var(--rx-soft)] text-[var(--rx-ink)] border border-transparent'
                                     }`}
                                   >
                                     <img
                                       src={avatarSrc}
                                       alt={sessAgent?.name || 'Agent'}
-                                      className="w-5 h-5 rounded-md object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-soft)] shrink-0"
                                       onError={(e) => { e.target.src = '/ruxt-logo.png'; }}
                                     />
                                     <div className="flex-1 min-w-0 pr-6">
-                                      <div className="truncate text-[11px] leading-tight font-medium">
+                                      <div className="truncate text-[13px] leading-tight font-semibold">
                                         {sess.title || 'Conversation'}
                                       </div>
                                       <div className="flex items-center gap-1.5 text-[9px] text-slate-400 dark:text-slate-500 mt-0.5">
@@ -3780,99 +3251,78 @@ export default function App() {
                 </div>
               )}
               {/* Main Chat Column */}
-              <div className={`h-full flex flex-col min-h-0 overflow-hidden bg-transparent transition-all duration-200 ${chatCanvasSplit && currentChatAgentHasCanvas ? 'w-full md:w-1/2 lg:w-[50%]' : 'flex-1'}`}>
-{/* Chat Top Navigation / Header (Full AI Studio Upgrade) */}
-                <div className="h-12 px-3 sm:px-5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md flex items-center justify-between shrink-0 select-none z-10">
-                  {/* Left: History Toggle + Active Agent Info */}
-                  <div className="flex items-center gap-2 min-w-0">
-                    {/* Toggle Chat History Button */}
-                    <button
-                      type="button"
-                      onClick={() => setIsChatHistoryOpen(!isChatHistoryOpen)}
-                      className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
-                        isChatHistoryOpen 
-                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30' 
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                      title={isChatHistoryOpen ? 'Collapse Chat History' : 'Open Chat History'}
-                    >
-                      <History className="w-4 h-4" />
-                    </button>
-
-                    {/* New Chat Quick Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleStartNewSession(activeSession?.agent_id || 'ruxt')}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-                      title="Start New Conversation"
-                    >
-                      <MessageSquarePlus className="w-4 h-4" />
-                    </button>
-
-                    <div className="w-px h-4 bg-slate-200 dark:bg-slate-800 mx-0.5 shrink-0" />
-                    {isSidebarCollapsed && (
-                      <button
-                        type="button"
-                        onClick={() => setIsSidebarCollapsed(false)}
-                        className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer mr-1 shrink-0"
-                        title="Expand Sidebar"
-                      >
-                        <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-400" />
-                      </button>
-                    )}
+              <div className={`rx-home bg-[var(--rx-bg)] h-full flex flex-col min-h-0 overflow-hidden transition-all duration-200 ${chatCanvasSplit && currentChatAgentHasCanvas ? 'w-full md:w-1/2 lg:w-[50%]' : 'flex-1'}`}>
+                {/* Chat header: who you are talking to, plus history / new chat */}
+                <div className="min-h-[68px] px-4 sm:px-6 border-b border-[var(--rx-line)] bg-[var(--rx-card)]/80 backdrop-blur-md flex items-center justify-between gap-3 shrink-0 select-none z-10">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div className="relative shrink-0">
                       <img
                         src={(currentChatAgent ? currentChatAgent.avatar : ruxtLeader.avatar) || getAgentAvatar(currentChatAgent ? currentChatAgent.slug : 'ruxt')}
                         alt={currentChatAgent?.name || 'Agent'}
-                        className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-800 bg-white dark:bg-slate-800"
+                        className="w-11 h-11 rounded-full object-cover bg-[var(--rx-soft)]"
                         onError={(e) => { e.currentTarget.src = '/ruxt-logo.png'; }}
                       />
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 absolute -bottom-0.5 -right-0.5 ring-1 ring-white dark:ring-slate-900" />
+                      <span className="w-3 h-3 rounded-full bg-emerald-500 rx-pulse absolute right-0 bottom-0 border-2 border-[var(--rx-card)]" />
                     </div>
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="min-w-0">
+                      <div className="text-[17px] font-extrabold tracking-[-0.02em] text-[var(--rx-ink)] truncate leading-tight">
                         {currentChatAgent ? currentChatAgent.name : 'RuXt Assistant'}
-                      </span>
-                      {currentChatAgent?.isLeader ? (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded font-mono font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                          LEADER
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate hidden sm:inline font-mono">
-                          {currentChatAgent ? (currentChatAgent.role || 'Executive Specialist') : 'Chief of Staff'}
-                        </span>
-                      )}
+                      </div>
+                      <div className="text-[13px] text-[var(--rx-muted)] truncate leading-tight mt-0.5">
+                        Online · {currentChatAgent ? (currentChatAgent.slug === 'ruxt' ? 'Your team leader' : (currentChatAgent.role || 'Specialist')) : 'Your team leader'}
+                      </div>
                     </div>
                   </div>
 
-                  {/* Right Side: Actions (CANVAS BUTTON when agent has canvas) */}
                   <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsChatHistoryOpen(!isChatHistoryOpen)}
+                      className={`min-h-[44px] px-4 rounded-full text-sm font-bold flex items-center gap-2 border transition cursor-pointer ${
+                        isChatHistoryOpen
+                          ? 'bg-[var(--rx-ink)] text-[var(--rx-bg)] border-[var(--rx-ink)]'
+                          : 'bg-[var(--rx-card)] text-[var(--rx-ink)] border-[var(--rx-line)] hover:border-[var(--rx-green)]'
+                      }`}
+                      title={isChatHistoryOpen ? 'Hide past chats' : 'Show past chats'}
+                    >
+                      <History className="w-4 h-4" />
+                      <span className="hidden sm:inline">Past chats</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartNewSession(activeSession?.agent_id || 'ruxt')}
+                      className="min-h-[44px] px-4 rounded-full text-sm font-bold flex items-center gap-2 bg-[var(--rx-green)] text-white hover:brightness-110 transition cursor-pointer"
+                      title="Start a new conversation"
+                    >
+                      <MessageSquarePlus className="w-4 h-4" />
+                      <span className="hidden sm:inline">New chat</span>
+                    </button>
                     {currentChatAgentHasCanvas && (
-                      <div className="flex items-center gap-1.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--rx-soft)] border border-[var(--rx-line)]">
                         <button
                           type="button"
                           onClick={() => setChatCanvasSplit(!chatCanvasSplit)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
+                          className={`min-h-[36px] px-3.5 rounded-full text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
                             chatCanvasSplit
-                              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                              ? 'bg-[var(--rx-ink)] text-[var(--rx-bg)]'
+                              : 'text-[var(--rx-ink)] hover:bg-[var(--rx-card)]'
                           }`}
-                          title={chatCanvasSplit ? 'Close Split Canvas' : `Open ${currentChatAgent.manifest?.ui?.title || 'Canvas'} Side-by-Side with Chat`}
+                          title={chatCanvasSplit ? 'Close the side view' : `Open ${currentChatAgent.manifest?.ui?.title || 'the workspace'} next to the chat`}
                         >
-                          <Layout className="w-3.5 h-3.5" />
-                          <span>Canvas</span>
+                          <Layout className="w-4 h-4" />
+                          <span>Workspace</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => {
                             setChatCanvasSplit(false);
                             setSelectedAgentUi(currentChatAgent);
                           }}
-                          className="p-1 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
-                          title="Open Canvas in Fullscreen Mode"
+                          className="w-9 h-9 rounded-full hover:bg-[var(--rx-card)] text-[var(--rx-muted)] hover:text-[var(--rx-ink)] transition cursor-pointer flex items-center justify-center"
+                          title="Open full screen"
+                          aria-label="Open full screen"
                         >
-                          <Maximize2 className="w-3.5 h-3.5" />
+                          <Maximize2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
@@ -3905,45 +3355,43 @@ export default function App() {
                   >
                   <div className={`max-w-3xl lg:max-w-4xl mx-auto w-full ${messages.length === 0 ? 'h-full flex flex-col justify-center' : 'space-y-6 sm:space-y-7'}`}>
                     {messages.length === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center text-center px-4 max-w-md mx-auto py-12 select-text animate-in fade-in duration-200">
-                        {/* Agent Avatar */}
-                        <div className="relative mb-3">
-                          <div className="w-20 h-20 rounded-2xl overflow-hidden ring-1 ring-slate-200 dark:ring-slate-800 shadow-sm bg-white dark:bg-slate-900 mx-auto">
-                            <img
-                              src={(currentChatAgent ? currentChatAgent.avatar : ruxtLeader.avatar) || getAgentAvatar(currentChatAgent ? currentChatAgent.slug : 'ruxt')}
-                              alt={currentChatAgent ? currentChatAgent.name : 'RuXt Assistant'}
-                              onError={(e) => {
-                                if (!e.currentTarget.src.includes('ruxt-logo.png')) {
-                                  e.currentTarget.src = '/ruxt-logo.png';
-                                }
-                              }}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          {/* ONLINE badge */}
-                          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-800 text-[9px] font-semibold tracking-wider uppercase shadow-xs flex items-center gap-1.5 shrink-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            ONLINE
-                          </div>
+                      <div className="h-full flex flex-col items-center justify-center text-center px-4 max-w-xl mx-auto py-10 select-text animate-in fade-in duration-200">
+                        <div className="relative mb-5">
+                          <img
+                            src={(currentChatAgent ? currentChatAgent.avatar : ruxtLeader.avatar) || getAgentAvatar(currentChatAgent ? currentChatAgent.slug : 'ruxt')}
+                            alt={currentChatAgent ? currentChatAgent.name : 'RuXt Assistant'}
+                            onError={(e) => {
+                              if (!e.currentTarget.src.includes('ruxt-logo.png')) {
+                                e.currentTarget.src = '/ruxt-logo.png';
+                              }
+                            }}
+                            className="w-24 h-24 rounded-full object-cover bg-[var(--rx-soft)] shadow-lg"
+                          />
+                          <span className="w-4 h-4 rounded-full bg-emerald-500 rx-pulse absolute right-1 bottom-1 border-[3px] border-[var(--rx-bg)]" />
                         </div>
-
-                        {/* Agent Title & Persona Subtitle */}
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight mt-2">
-                          {currentChatAgent ? currentChatAgent.name : 'RuXt Assistant'}
+                        <h2 className="text-3xl font-extrabold tracking-[-0.035em] text-[var(--rx-ink)]">
+                          Hi, I&apos;m {currentChatAgent ? currentChatAgent.name.split(' ')[0] : 'RuXt'}
                         </h2>
-                        <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-1">
-                          {currentChatAgent 
-                            ? (currentChatAgent.slug === 'ruxt' ? 'Chief of Staff' : currentChatAgent.role) 
-                            : 'Chief of Staff'}
+                        <p className="text-[15px] font-semibold text-[var(--rx-green)] mt-1">
+                          {currentChatAgent
+                            ? (currentChatAgent.slug === 'ruxt' ? 'Your team leader' : currentChatAgent.role)
+                            : 'Your team leader'}
                         </p>
-
-                        {/* Description / Greeting */}
-                        <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mt-3 font-normal">
-                          &ldquo;{currentChatAgent 
-                            ? (currentChatAgent.description || 'Hello! I am your private AI partner and Chief of Staff. Ask me anything in any language. I can break down projects, delegate to specialist executives, track tasks, and optimize your business.')
-                            : 'Hello! I am your private AI partner and Chief of Staff. Ask me anything in any language. I can break down projects, delegate to specialist executives, track tasks, and optimize your business.'
-                          }&rdquo;
+                        <p className="text-[15px] text-[var(--rx-muted)] leading-relaxed max-w-md mt-3 line-clamp-4">
+                          {(currentChatAgent && currentChatAgent.description) || 'Tell me what you need in your own words. I will take care of it or bring in the right specialist.'}
                         </p>
+                        <div className="flex flex-wrap justify-center gap-2.5 mt-6">
+                          {['What can you help me with?', 'I have an idea to talk through', 'Help me get started'].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => { setInputMessage(s); chatInputRef.current?.focus(); }}
+                              className="min-h-[44px] px-5 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] text-sm font-semibold hover:border-[var(--rx-green)] transition cursor-pointer"
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     ) : (
                       messages.map((m, mIdx) => {
@@ -3987,7 +3435,7 @@ export default function App() {
                                 <span className="font-semibold text-slate-600 dark:text-slate-400">You</span>
                               </div>
 
-                              <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 sm:px-5 py-2.5 bg-slate-900 dark:bg-slate-800 text-slate-50 dark:text-slate-100 border border-slate-800 dark:border-slate-700/60 shadow-xs text-[13.5px] leading-relaxed whitespace-pre-wrap select-text">
+                              <div className="max-w-[85%] rounded-3xl rounded-tr-md px-5 py-3 bg-[var(--rx-green)] text-white shadow-sm text-[15px] leading-relaxed whitespace-pre-wrap select-text">
                                 {m.content}
                               </div>
                             </div>
@@ -4010,7 +3458,7 @@ export default function App() {
                                       e.currentTarget.src = '/ruxt-logo.png';
                                     }
                                   }}
-                                  className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-800 bg-white dark:bg-slate-900"
+                                  className="w-9 h-9 rounded-full object-cover bg-[var(--rx-soft)]"
                                 />
                                 <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />
                               </div>
@@ -4020,8 +3468,8 @@ export default function App() {
                             <div className="flex-1 min-w-0 max-w-[92%] sm:max-w-[85%]">
                               {/* Agent Header Info */}
                               <div className="flex items-center gap-2 mb-2 px-0.5">
-                                <span className="font-semibold text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 truncate">{agentName}</span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono border border-slate-200/60 dark:border-slate-700/60 truncate">
+                                <span className="font-bold text-[14px] text-[var(--rx-ink)] truncate">{agentName}</span>
+                                <span className="text-[12px] text-[var(--rx-muted)] truncate">
                                   {agentRole}
                                 </span>
                                 {m.created_at && (
@@ -4032,7 +3480,7 @@ export default function App() {
                               </div>
 
                               {/* Borderless Message Stream (No Card Box) */}
-                              <div className="space-y-3 text-[14px] leading-relaxed text-slate-800 dark:text-slate-200 select-text pl-0.5">
+                              <div className="space-y-3 text-[15px] leading-relaxed text-[var(--rx-ink)] select-text rounded-3xl rounded-tl-md bg-[var(--rx-card)] border border-[var(--rx-line)] px-5 py-4">
                                 
 
                                 <MarkdownRenderer content={m.content} />
@@ -4414,7 +3862,7 @@ export default function App() {
                     )}
 
                     {/* Clean Minimalist Input Card */}
-                    <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm focus-within:border-slate-400 dark:focus-within:border-slate-600 focus-within:shadow transition-all p-3 backdrop-blur-sm">
+                    <div className="bg-[var(--rx-card)] rounded-[28px] border border-[var(--rx-line)] shadow-[0_16px_40px_rgba(15,110,90,0.10)] focus-within:border-[var(--rx-green)] transition-all p-4">
                     
                     {/* Attached Files Preview Bar */}
                     {attachedFiles.length > 0 && (
@@ -4449,8 +3897,8 @@ export default function App() {
                       onChange={handleChatInputChange}
                       onKeyDown={handleChatInputKeyDown}
                       onPaste={handlePasteClipboard}
-                      placeholder="Ask anything, @ to mention, / for actions"
-                      className="w-full bg-transparent border-0 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs sm:text-[13.5px] focus:outline-none resize-none leading-relaxed min-h-[44px] max-h-[140px] overflow-y-auto"
+                      placeholder="Write your message here…"
+                      className="w-full bg-transparent border-0 text-[var(--rx-ink)] placeholder:text-[var(--rx-muted)]/70 text-base focus:outline-none resize-none leading-relaxed min-h-[44px] max-h-[140px] overflow-y-auto"
                       style={{ maxHeight: '140px' }}
                     />
 
@@ -4471,10 +3919,11 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition cursor-pointer"
-                          title="Attach file, document, or screenshot (+)"
+                          className="min-h-[40px] px-4 rounded-full border border-[var(--rx-line)] text-[var(--rx-ink)] text-sm font-bold hover:border-[var(--rx-green)] flex items-center gap-2 transition cursor-pointer"
+                          title="Attach a file, document or screenshot"
                         >
                           <Plus className="w-4 h-4" />
+                          <span>Add a file</span>
                         </button>
                       </div>
 
@@ -4496,14 +3945,14 @@ export default function App() {
                           title="Toggle Turbo ultra-fast reasoning mode"
                         >
                           <Zap className={`w-3 h-3 ${isTurboEnabled ? 'text-amber-500 fill-amber-500' : 'text-slate-400'}`} />
-                          <span>Turbo</span>
+                          <span>Fast mode</span>
                         </button>
 
                         {/* Voice Microphone Button */}
                         <button
                           type="button"
                           onClick={toggleVoiceRecording}
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer ${
+                          className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
                             isRecordingVoice
                               ? 'bg-rose-600 text-white animate-pulse shadow-xs'
                               : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -4518,7 +3967,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleStopMessage}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center transition shadow-xs bg-rose-600 hover:bg-rose-700 text-white cursor-pointer animate-pulse"
+                            className="w-10 h-10 rounded-full flex items-center justify-center transition shadow-xs bg-rose-600 hover:bg-rose-700 text-white cursor-pointer animate-pulse"
                             title="Stop agent work (ESC)"
                           >
                             <Square className="w-2.5 h-2.5 fill-current" />
@@ -4528,10 +3977,10 @@ export default function App() {
                             type="button"
                             onClick={handleSendMessage}
                             disabled={!inputMessage.trim() && attachedFiles.length === 0}
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center transition shadow-xs ${
+                            className={`w-10 h-10 rounded-full flex items-center justify-center transition shadow-xs ${
                               !inputMessage.trim() && attachedFiles.length === 0
                                 ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                                : 'bg-slate-900 hover:bg-black text-white dark:bg-white dark:hover:bg-slate-100 dark:text-slate-950 cursor-pointer'
+                                : 'bg-[var(--rx-green)] hover:brightness-110 text-white cursor-pointer'
                             }`}
                             title="Send message (Enter)"
                           >
@@ -4786,7 +4235,7 @@ export default function App() {
 
       {/* Specialist Resume Modal */}
       {selectedMarketAgent && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl relative">
             <button
               onClick={() => setSelectedMarketAgent(null)}
@@ -4829,14 +4278,14 @@ export default function App() {
 
             <div className="space-y-4 text-xs">
               <div>
-                <h5 className="font-bold text-slate-300 uppercase tracking-wider mb-1">Professional Bio</h5>
+                <h5 className="font-bold text-slate-300 uppercase tracking-wider mb-1">About them</h5>
                 <p className="text-slate-300 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
                   {selectedMarketAgent.bio}
                 </p>
           </div>
 
               <div>
-                <h5 className="font-bold text-slate-300 uppercase tracking-wider mb-1.5">Specialized Skills</h5>
+                <h5 className="font-bold text-slate-300 uppercase tracking-wider mb-1.5">What they are good at</h5>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedMarketAgent.skills?.map((s) => (
                     <span key={s} className="px-2 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
@@ -4853,7 +4302,7 @@ export default function App() {
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
                 download
               >
-                Download Package
+                Download
               </a>
               {!selectedMarketAgent.isInstalled ? (
                 <button
@@ -4863,14 +4312,14 @@ export default function App() {
                   }}
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/30 transition"
                 >
-                  Hire & Install
+                  Hire
                 </button>
               ) : (
                 <button
                   disabled
                   className="px-5 py-2 rounded-xl bg-slate-800 text-emerald-400 border border-emerald-500/30 text-xs font-semibold"
                 >
-                  Installed
+                  Already on your team
                 </button>
               )}
         </div>
@@ -4880,7 +4329,7 @@ export default function App() {
 
       {/* Live Component Mockup Preview Modal */}
       {selectedMockupCode && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-8">
+        <div className="rx-force-dark fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-8">
           <div className="w-full max-w-6xl h-[90vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950">
               <div className="flex items-center gap-3">
@@ -4918,12 +4367,12 @@ export default function App() {
       {/* Workspace Settings Floating Modal Popup */}
       {isSettingsOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 md:p-8 animate-in fade-in duration-200"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 md:p-8 animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsSettingsOpen(false);
           }}
         >
-          <div className="bg-[#0b0f19] border border-slate-800 rounded-3xl shadow-2xl max-w-5xl w-full h-[88vh] max-h-[840px] flex flex-col overflow-hidden ring-1 ring-white/10 relative">
+          <div className="rx-force-dark bg-[var(--rx-card)] border border-slate-800 rounded-3xl shadow-2xl max-w-5xl w-full h-[88vh] max-h-[840px] flex flex-col overflow-hidden ring-1 ring-white/10 relative">
             <SettingsView
               settings={settings}
               onSaveSetting={handleSaveSetting}
@@ -4958,12 +4407,12 @@ export default function App() {
       {/* Create New Team Modal Popup */}
       {isCreateTeamOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsCreateTeamOpen(false);
           }}
         >
-          <div className="bg-[#0b0f19] border border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full flex flex-col overflow-hidden ring-1 ring-white/10 relative">
+          <div className="rx-force-dark bg-[var(--rx-card)] border border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full flex flex-col overflow-hidden ring-1 ring-white/10 relative">
             {/* Mismatch Confirmation Action Dialog Overlay */}
             {showMismatchConfirmModal && (
               <div className="absolute inset-0 z-30 bg-black/90 backdrop-blur-md p-6 flex flex-col justify-center items-center text-center animate-in fade-in zoom-in-95 duration-200">
@@ -5006,14 +4455,14 @@ export default function App() {
             )}
 
             {/* Header */}
-            <div className="px-6 py-5 border-b border-slate-800 bg-[#0d1322]/90 flex items-center justify-between">
+            <div className="px-6 py-5 border-b border-slate-800 rx-force-dark bg-[var(--rx-card)] flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
                   <Users className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">Create New Agent Team</h3>
-                  <p className="text-xs text-slate-400">Assemble a cross-functional squad of AI specialists</p>
+                  <h3 className="text-base font-bold text-white">Create a new team</h3>
+                  <p className="text-xs text-slate-400">Pick the specialists who will work together</p>
                 </div>
               </div>
               <button
@@ -5029,13 +4478,13 @@ export default function App() {
               {/* Team Title */}
               <div>
                 <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                  Team Title <span className="text-rose-400">*</span>
+                  Team name <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={newTeamTitle}
                   onChange={(e) => setNewTeamTitle(e.target.value)}
-                  placeholder="e.g. Fullstack Engineering Squad, Growth Marketing Team..."
+                  placeholder="For example: Website launch team"
                   className="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition shadow-inner"
                   autoFocus
                   required
@@ -5046,7 +4495,7 @@ export default function App() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold text-slate-200">
-                    Mission / Objective <span className="text-rose-400">*</span>
+                    What is the team for? <span className="text-rose-400">*</span>
                   </label>
                   {newTeamDescription.trim().length >= 3 && (
                     <span className={`text-[10px] font-mono font-medium px-2 py-0.5 rounded-full flex items-center gap-1 transition ${
@@ -5189,7 +4638,7 @@ export default function App() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-bold text-slate-200">
-                    Select Team Specialists <span className="text-rose-400">*</span>
+                    Who is on the team? <span className="text-rose-400">*</span>
                   </label>
                   <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
                     {newTeamSelectedAgents.length} selected
@@ -5280,12 +4729,12 @@ export default function App() {
       {/* Delete Squad Confirmation Modal Popup */}
       {teamToDelete && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget) setTeamToDelete(null);
           }}
         >
-          <div className="bg-[#0b0f19] border border-slate-800 rounded-3xl shadow-2xl max-w-sm w-full p-6 flex flex-col items-center text-center relative ring-1 ring-white/10 animate-in zoom-in-95 duration-150">
+          <div className="rx-force-dark bg-[var(--rx-card)] border border-slate-800 rounded-3xl shadow-2xl max-w-sm w-full p-6 flex flex-col items-center text-center relative ring-1 ring-white/10 animate-in zoom-in-95 duration-150">
             {/* Close icon button */}
             <button
               onClick={() => setTeamToDelete(null)}

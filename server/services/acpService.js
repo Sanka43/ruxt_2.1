@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { spawn, execFile, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -34,6 +34,11 @@ class AcpEngine {
     this.initPromise = null;
     this.authUrl = null;
     this.activeModel = 'flash';
+    this.loginState = null;
+    this.loginChild = null;
+    this.osCredentialTarget = 'gemini:antigravity';
+    this.osLoginCache = null;
+    this.cachedVersion = null;
     this.currentCwd = process.cwd();
     this.promptMutex = Promise.resolve();
   }
@@ -101,46 +106,284 @@ class AcpEngine {
     return candidates.find(c => c && fs.existsSync(c)) || null;
   }
 
-  findAuthProfileDirectory() {
+  /** RuXt-owned Antigravity profile (used for "Add Google account" logins). */
+  getRuxtProfileDir() {
+    return path.join(process.env.USERPROFILE || '', '.ruxt', 'antigravity-acp');
+  }
+
+  /** Marker written by signOut(): while present, shared profiles (OpenMausBot, ~/.gemini) are ignored. */
+  getSignedOutMarker() {
+    return path.join(process.env.USERPROFILE || '', '.ruxt', 'antigravity-signed-out');
+  }
+
+  isSignedOut() {
+    return fs.existsSync(this.getSignedOutMarker());
+  }
+
+  /** Token file inside a profile dir, or null. */
+  findTokenInProfile(profileDir) {
+    for (const rel of [path.join('antigravity-acp', 'acp_token.json'), 'acp_token.json']) {
+      const p = path.join(profileDir, rel);
+      if (fs.existsSync(p)) return p;
+    }
+    return null;
+  }
+
+  /** Profile dirs that may hold a login, RuXt's own first. */
+  getCandidateProfiles() {
     const userProfile = process.env.USERPROFILE || '';
-    
-    // Check OpenMausBot profile where OAuth token is already stored
-    const provDir = path.join(userProfile, '.openmausbot', 'providers', 'antigravity');
-    if (fs.existsSync(provDir)) {
+    const list = [this.getRuxtProfileDir(), path.join(userProfile, '.ruxt', 'providers', 'antigravity')];
+    if (!this.isSignedOut()) {
+      const provDir = path.join(userProfile, '.openmausbot', 'providers', 'antigravity');
       try {
-        const subs = fs.readdirSync(provDir);
-        for (const s of subs) {
-          const tokenPath = path.join(provDir, s, 'antigravity-acp', 'acp_token.json');
-          if (fs.existsSync(tokenPath)) {
-            return path.join(provDir, s);
-          }
-        }
+        for (const s of fs.readdirSync(provDir)) list.push(path.join(provDir, s));
       } catch (_) {}
+      list.push(path.join(userProfile, '.gemini', 'antigravity'));
+    }
+    return list;
+  }
+
+  findAuthProfileDirectory() {
+    for (const dir of this.getCandidateProfiles()) {
+      if (this.findTokenInProfile(dir)) return dir;
     }
 
-    // Check RuXt specific ACP profile
-    const ruxtProvDir = path.join(userProfile, '.ruxt', 'providers', 'antigravity');
-    if (fs.existsSync(ruxtProvDir)) {
-      const tokenPath = path.join(ruxtProvDir, 'antigravity-acp', 'acp_token.json');
-      if (fs.existsSync(tokenPath)) {
-        return ruxtProvDir;
-      }
-    }
-
-    // Check Gemini / Antigravity default profile
-    const geminiDir = path.join(userProfile, '.gemini', 'antigravity');
-    if (fs.existsSync(path.join(geminiDir, 'antigravity-acp', 'acp_token.json'))) {
-      return geminiDir;
-    }
-
-    // Fallback: create fresh RuXt ACP profile directory
-    const defaultProfile = path.join(userProfile, '.ruxt', 'antigravity-acp');
+    // Fallback: fresh RuXt ACP profile directory
+    const defaultProfile = this.getRuxtProfileDir();
     const subAcp = path.join(defaultProfile, 'antigravity-acp');
     if (!fs.existsSync(subAcp)) {
       fs.mkdirSync(subAcp, { recursive: true });
       fs.writeFileSync(path.join(subAcp, 'settings.json'), JSON.stringify({ auth: { type: 'oauth-personal' } }), 'utf8');
     }
     return defaultProfile;
+  }
+
+  /**
+   * Sign out: stop the ACP process and move RuXt's own token aside (kept as a .bak file).
+   * Other apps' shared profiles are never modified; a marker makes RuXt ignore them
+   * until a new login completes.
+   */
+  async signOut(binary = null) {
+    this.shutdown();
+    this.cancelLogin();
+
+    // The official agy keeps its login in the OS credential store (global, not per profile),
+    // so sign out through its own ACP `logout`, then make sure the credential is really gone.
+    const bin = binary || this.findBinary();
+    if (this.isAgyBinary(bin) && this.hasOsLogin() !== null) {
+      await this.acpLogout(bin).catch(() => {});
+      this.osLoginCache = null;
+      if (this.hasOsLogin()) {
+        try {
+          execFileSync(this.cmdkeyPath(), [`/delete:${this.osCredentialTarget}`], { timeout: 5000, windowsHide: true, stdio: 'ignore' });
+        } catch (_) {}
+        this.osLoginCache = null;
+      }
+      if (this.hasOsLogin()) throw new Error('Could not remove the Antigravity login from Windows Credential Manager.');
+      return { signedOut: true, backedUp: [], method: 'credential-store' };
+    }
+
+    const backedUp = [];
+    const own = [this.getRuxtProfileDir(), path.join(process.env.USERPROFILE || '', '.ruxt', 'providers', 'antigravity')];
+    for (const dir of own) {
+      const tok = this.findTokenInProfile(dir);
+      if (!tok) continue;
+      const bak = `${tok}.bak-${Date.now()}`;
+      try { fs.renameSync(tok, bak); backedUp.push(bak); } catch (_) {}
+    }
+    const marker = this.getSignedOutMarker();
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, new Date().toISOString(), 'utf8');
+    return { signedOut: true, backedUp };
+  }
+
+  cmdkeyPath() {
+    return path.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'cmdkey.exe');
+  }
+
+  isAgyBinary(binary) {
+    const n = path.basename(binary || '').toLowerCase();
+    return n.startsWith('agy') && !n.includes('server');
+  }
+
+  /**
+   * Is there an Antigravity login in the Windows Credential Manager (target "gemini:antigravity")?
+   * Only the entry's existence is checked; the secret is never read. null = not applicable (non-Windows).
+   */
+  hasOsLogin() {
+    if (process.platform !== 'win32') return null;
+    const now = Date.now();
+    if (this.osLoginCache && now - this.osLoginCache.at < 4000) return this.osLoginCache.value;
+    let value = false;
+    try {
+      const out = execFileSync(this.cmdkeyPath(), [`/list:${this.osCredentialTarget}`], { timeout: 4000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      value = /Target:/i.test(out);
+    } catch (_) {}
+    this.osLoginCache = { at: now, value };
+    return value;
+  }
+
+  /** Best-effort account email from agy's latest "acp-login" log (agy exposes no status command). */
+  readLastLoginEmail() {
+    const dir = path.join(process.env.USERPROFILE || '', '.gemini', 'antigravity-cli', 'log');
+    try {
+      const files = fs.readdirSync(dir).filter(f => /^acp-login-.*\.log$/.test(f)).sort().reverse();
+      for (const f of files) {
+        const m = [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/authenticated successfully as ([\w.+-]+@[\w-]+\.[\w.-]+)/g)].pop();
+        if (m) return m[1];
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /** One-shot ACP session that only calls `logout` (the official sign out). */
+  acpLogout(binary) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(binary, ['acp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: os.tmpdir() });
+      let buf = '', id = 0;
+      const pending = new Map();
+      const done = (err) => { clearTimeout(timer); try { child.kill(); } catch (_) {} err ? reject(err) : resolve(); };
+      const timer = setTimeout(() => done(new Error('ACP logout timed out')), 20000);
+      const call = (method, params) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: i, method, params }) + '\n'); });
+      child.stdout.on('data', (d) => {
+        buf += d;
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+          try { const m = JSON.parse(line); const p = pending.get(m.id); if (p) { pending.delete(m.id); m.error ? p.rej(new Error(m.error.message || 'error')) : p.res(m.result); } } catch (_) {}
+        }
+      });
+      child.on('error', done);
+      child.stdin.on('error', () => {});
+      (async () => {
+        await call('initialize', { protocolVersion: 1, clientInfo: { name: 'ruxt-desktop', version: '2.1.0' }, clientCapabilities: {} });
+        await call('logout', {});
+      })().then(() => done(), done);
+    });
+  }
+
+  /** Launch `agy acp --login` against the RuXt profile in its own console window. */
+  startLogin(binary, onDone = null) {
+    if (this.loginState?.running) return { ...this.loginState, alreadyRunning: true };
+    const profile = this.getRuxtProfileDir();
+    fs.mkdirSync(path.join(profile, 'antigravity-acp'), { recursive: true });
+    const env = { ...process.env, GEMINI_HOME: profile, AGY_ACP_FORCE_FILE_STORAGE: '1' };
+    delete env.GEMINI_API_KEY;
+    delete env.GOOGLE_API_KEY;
+    delete env.GOOGLE_APPLICATION_CREDENTIALS;
+
+    const base = path.basename(binary).toLowerCase();
+    const isAgy = base.startsWith('agy') && !base.includes('server');
+    // agy prints a Google link and then waits for the authorization code on stdin,
+    // so keep stdio piped: the UI shows the link and sends the pasted code back.
+    let child;
+    try {
+      child = isAgy
+        ? spawn(binary, ['acp', '--login'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+        : spawn(binary, [], { env, detached: true, stdio: 'ignore' });
+    } catch (e) {
+      throw new Error(`Could not start ${path.basename(binary)} (${e.code || e.message}). Use the real agy.exe path, not a .cmd/.bat wrapper.`);
+    }
+    this.loginState = { running: true, startedAt: Date.now(), done: false, success: false, error: null, supported: isAgy, authUrl: null, awaitingCode: false, codeSent: false };
+    const finish = (error, exitCode = null) => {
+      if (this.loginState.done) return;
+      // Official agy stores the login in the OS credential store; a clean exit means it was saved.
+      this.osLoginCache = null;
+      const osLogin = isAgy ? this.hasOsLogin() : null;
+      const hasToken = osLogin !== null
+        ? Boolean(osLogin && exitCode === 0)
+        : this.hasFreshToken(profile, this.loginState.startedAt);
+      if (hasToken) { try { fs.unlinkSync(this.getSignedOutMarker()); } catch (_) {} }
+      this.loginState = { ...this.loginState, running: false, done: true, success: hasToken, awaitingCode: false, error: hasToken ? null : (error || 'Sign-in did not complete. Try again and paste the code from Google.') };
+      this.loginChild = null;
+      if (onDone) { try { onDone(this.loginState); } catch (_) {} }
+    };
+    if (isAgy) {
+      let out = '';
+      const onData = (chunk) => {
+        out += String(chunk);
+        const m = out.match(/https:\/\/accounts\.google\.com\/\S+/);
+        if (m && !this.loginState.authUrl) this.loginState = { ...this.loginState, authUrl: m[0], awaitingCode: true };
+      };
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.stdin.on('error', () => {});
+    }
+    child.on('error', (e) => finish(e.message));
+    child.on('exit', (code) => finish(null, code));
+    this.loginChild = child;
+    return { ...this.loginState };
+  }
+
+  /** True when the profile has a token written at/after `since` (ignores a token from an earlier login). */
+  hasFreshToken(profileDir, since) {
+    const tok = this.findTokenInProfile(profileDir);
+    if (!tok) return false;
+    try { return fs.statSync(tok).mtimeMs >= (since || 0) - 1000; } catch (_) { return false; }
+  }
+
+  /** Send the pasted authorization code (or full callback URL) to the waiting login process. */
+  submitLoginCode(code) {
+    const text = String(code || '').trim();
+    if (!this.loginChild || !this.loginState?.running || !this.loginState.awaitingCode) {
+      return { ok: false, error: 'No sign-in is waiting for a code. Start "Add Google account" again.' };
+    }
+    if (!text || text.length > 4096 || /[\r\n]/.test(text)) {
+      return { ok: false, error: 'Paste the code (or the full URL) as a single line.' };
+    }
+    try {
+      this.loginChild.stdin.write(text + '\n');
+      this.loginState = { ...this.loginState, codeSent: true, awaitingCode: false };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  cancelLogin() {
+    if (this.loginChild) { try { this.loginChild.kill(); } catch (_) {} this.loginChild = null; }
+    if (this.loginState?.running) this.loginState = { ...this.loginState, running: false, done: true, success: false, error: 'Cancelled' };
+  }
+
+  getLoginStatus() {
+    const s = this.loginState || { running: false, done: false, success: false, error: null };
+    // An IDE-style login (no `acp --login`) ends when a token appears, not when the process exits.
+    if (s.running && s.supported === false && this.hasFreshToken(this.getRuxtProfileDir(), s.startedAt)) {
+      try { fs.unlinkSync(this.getSignedOutMarker()); } catch (_) {}
+      this.loginState = { ...s, running: false, done: true, success: true, error: null };
+      return this.loginState;
+    }
+    return s;
+  }
+
+  /** Validate a user-supplied CLI path and read its version (only runs agy binaries). */
+  async validateBinaryPath(candidate) {
+    const p = String(candidate || '').trim().replace(/^"(.*)"$/, '$1');
+    if (!p) return { valid: false, reason: 'Path is empty.' };
+    let st;
+    try { st = fs.statSync(p); } catch (_) { return { valid: false, reason: 'File not found.' }; }
+    if (st.isDirectory()) return { valid: false, reason: 'That is a folder. Point to agy.exe itself.' };
+    const base = path.basename(p).toLowerCase();
+    if (!/^(agy|antigravity)/.test(base)) {
+      return { valid: false, reason: 'Expected agy.exe (or an Antigravity executable).' };
+    }
+    if (process.platform === 'win32' && !/\.(exe|cmd|bat)$/.test(base)) {
+      return { valid: false, reason: 'Expected an .exe, .cmd or .bat file.' };
+    }
+    const version = await this.readVersion(p);
+    if (version) this.cachedVersion = version;
+    return { valid: true, binaryPath: p, version };
+  }
+
+  readVersion(binary) {
+    return new Promise((resolve) => {
+      const base = path.basename(binary).toLowerCase();
+      if (!base.startsWith('agy') || base.includes('server')) return resolve(null);
+      execFile(binary, ['--version'], { timeout: 8000, windowsHide: true }, (err, stdout) => {
+        const m = !err && String(stdout).match(/\d+\.\d+\.\d+/);
+        resolve(m ? m[0] : null);
+      });
+    });
   }
 
   isAvailable(customPath = null) {
@@ -538,61 +781,41 @@ class AcpEngine {
     }
   }
 
-  getAccountInfo() {
+  getAccountInfo(customPath = null) {
     const userProfile = process.env.USERPROFILE || '';
-    
-    // Check openmausbot engine-status.json
-    const engineStatusPath = path.join(userProfile, '.openmausbot', 'providers', 'engine-status.json');
-    if (fs.existsSync(engineStatusPath)) {
-      try {
-        const raw = JSON.parse(fs.readFileSync(engineStatusPath, 'utf8'));
-        const agy = raw.engines?.find(e => e.instanceId === 'antigravity');
-        if (agy?.snapshot?.account?.email) {
-          return {
-            email: agy.snapshot.account.email,
-            version: agy.snapshot.version || '1.4.3',
-            authenticated: Boolean(agy.snapshot.authenticated),
-            method: agy.snapshot.account.method || 'login'
-          };
-        }
-      } catch (_) {}
-    }
-
-    // Check acp_token.json or profile
-    const profile = this.findAuthProfileDirectory();
-    if (profile) {
-      const tokenPath = path.join(profile, 'antigravity-acp', 'acp_token.json');
-      if (fs.existsSync(tokenPath)) {
-        try {
-          const tokenData = JSON.parse(fs.readFileSync(tokenPath, 'utf8'));
-          const email = tokenData.email || null;
-          const hasAuth = Boolean(email || tokenData.access_token || tokenData.token || tokenData.apiKey);
-          return {
-            email,
-            version: '1.5.10',
-            authenticated: hasAuth,
-            method: 'oauth-personal'
-          };
-        } catch (_) {}
+    const bin = this.findBinary(customPath);
+    if (this.isAgyBinary(bin)) {
+      const osLogin = this.hasOsLogin();
+      if (osLogin !== null) {
+        return { email: osLogin ? this.readLastLoginEmail() : null, version: this.cachedVersion || null, authenticated: osLogin, method: osLogin ? 'oauth-personal' : null, signedOut: !osLogin };
       }
     }
+    const signedOut = this.isSignedOut();
+    const profile = this.findAuthProfileDirectory();
+    const tokenPath = this.findTokenInProfile(profile);
+    const base = { email: null, version: this.cachedVersion || null, authenticated: false, method: null, signedOut };
+    if (!tokenPath) return base;
 
-    const binary = this.findBinary();
-    if (binary) {
-      return {
-        email: 'Google Account (Active Engine)',
-        version: '1.5.10',
-        authenticated: true,
-        method: 'oauth-personal'
-      };
+    let email = null;
+    let hasAuth = false;
+    try {
+      const t = JSON.parse(fs.readFileSync(tokenPath, 'utf8'));
+      email = t.email || null;
+      hasAuth = Boolean(email || t.access_token || t.token || t.apiKey || t.refresh_token);
+    } catch (_) {}
+    if (!hasAuth) return base;
+
+    // OpenMausBot's snapshot may supply the email, but only while RuXt is not signed out.
+    // Never for RuXt's own profile: that login may be a different account than OpenMausBot's snapshot.
+    const usingOwnProfile = path.resolve(profile).startsWith(path.resolve(path.join(userProfile, '.ruxt')));
+    if (!signedOut && !email && !usingOwnProfile) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(userProfile, '.openmausbot', 'providers', 'engine-status.json'), 'utf8'));
+        const snap = raw.engines?.find(e => e.instanceId === 'antigravity')?.snapshot;
+        if (snap?.account?.email) email = snap.account.email;
+      } catch (_) {}
     }
-
-    return {
-      email: null,
-      version: '1.5.10',
-      authenticated: false,
-      method: null
-    };
+    return { ...base, email, authenticated: true, method: 'oauth-personal' };
   }
 
   cleanupLeftoverFiles() {

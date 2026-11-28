@@ -126,7 +126,7 @@ export function OnboardingWizard({ desktopOk = true, onClose }) {
   const canLeaveConnectStep = keyCheck.ok;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" role="presentation">
+    <div className="rx-force-dark fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" role="presentation">
       <div
         role="dialog"
         aria-modal="true"

@@ -254,6 +254,7 @@ export default function SettingsView({
   const [pingStatus, setPingStatus] = useState(null);
   const [providersData, setProvidersData] = useState({ ready: [], needsSetup: [], readyCount: 0, needsSetupCount: 0 });
   const [isCheckingProviders, setIsCheckingProviders] = useState(false);
+  const [providersError, setProvidersError] = useState(null);
   const [cleaningTemp, setCleaningTemp] = useState(false);
   const [cleanFeedback, setCleanFeedback] = useState(null);
   const [expandedProvider, setExpandedProvider] = useState({ antigravity: true });
@@ -270,18 +271,32 @@ export default function SettingsView({
   const [downloadProgress, setDownloadProgress] = useState(null);
   const [updateError, setUpdateError] = useState(null);
 
+  // Scan with a timeout and one retry so a slow/hung request can never leave "Scanning..." stuck,
+  // and a failure is shown instead of silently leaving an empty list.
   const fetchProvidersStatus = async () => {
     setIsCheckingProviders(true);
-    try {
-      const res = await fetch('/api/settings/providers-status');
-      const data = await res.json();
-      if (data.success) {
-        setProvidersData(data);
+    setProvidersError(null);
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const res = await fetch('/api/settings/providers-status', { signal: ctrl.signal });
+        const data = await res.json();
+        if (data.success) {
+          setProvidersData(data);
+          lastErr = null;
+          break;
+        }
+        lastErr = data.error || `Scan failed (HTTP ${res.status})`;
+      } catch (e) {
+        lastErr = e.name === 'AbortError' ? 'Scan timed out after 15s' : e.message;
+      } finally {
+        clearTimeout(timer);
       }
-    } catch (_) {}
-    finally {
-      setIsCheckingProviders(false);
     }
+    if (lastErr) setProvidersError(lastErr);
+    setIsCheckingProviders(false);
   };
 
   const handleCleanTempFiles = async () => {
@@ -755,7 +770,7 @@ export default function SettingsView({
                 setActiveCategory('models');
                 if (localSettings.sound_haptics !== 'false') playSound('click');
               }}
-              className="p-2.5 rounded-2xl bg-[#0e1424] border border-slate-800 hover:border-indigo-500/50 cursor-pointer transition flex items-center justify-between group shadow-sm"
+              className="p-2.5 rounded-2xl bg-[var(--rx-soft)] border border-slate-800 hover:border-indigo-500/50 cursor-pointer transition flex items-center justify-between group shadow-sm"
               title="Click to configure Active Brain"
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1420,6 +1435,7 @@ export default function SettingsView({
               providersData={providersData}
               fetchProvidersStatus={fetchProvidersStatus}
               isCheckingProviders={isCheckingProviders}
+              providersError={providersError}
               handleCleanTempFiles={handleCleanTempFiles}
               cleaningTemp={cleaningTemp}
               cleanFeedback={cleanFeedback}
@@ -1846,8 +1862,8 @@ export default function SettingsView({
                         Deep contrast, low-light eye comfort designed for night coding and studio sessions.
                       </p>
                       <div className="mt-2.5 flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-full bg-[#0b0f19] border border-slate-700 shadow-xs" />
-                        <span className="w-3 h-3 rounded-full bg-[#090d16] border border-slate-700 shadow-xs" />
+                        <span className="w-3 h-3 rounded-full bg-[var(--rx-soft)] border border-slate-700 shadow-xs" />
+                        <span className="w-3 h-3 rounded-full bg-[var(--rx-soft)] border border-slate-700 shadow-xs" />
                         <span className="w-3 h-3 rounded-full bg-indigo-500 shadow-xs" />
                         <span className="text-[9px] text-slate-400 font-mono ml-1">#0b0f19 / #0f172a</span>
                       </div>

@@ -20,6 +20,18 @@ function escapeArgument(arg, doubleEscape) {
   return a;
 }
 
+/**
+ * For async spawn: how to start `bin` safely. Returns { file, args, options } where .cmd/.bat
+ * shims on Windows are routed through cmd.exe with escaped arguments (Node refuses to spawn them directly).
+ */
+export function cliSpawnTarget(bin, args = []) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
+    const line = [escapeCommand(bin), ...args.map((a) => escapeArgument(a, true))].join(' ');
+    return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true } };
+  }
+  return { file: bin, args, options: {} };
+}
+
 export function execCliSync(bin, args = [], options = {}) {
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
     const line = [escapeCommand(bin), ...args.map((a) => escapeArgument(a, true))].join(' ');

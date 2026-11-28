@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   RefreshCw, 
   Check, 
@@ -20,6 +20,11 @@ import {
   Info,
   Copy
 } from 'lucide-react';
+
+import CliBridgePanel from './CliBridgePanel.jsx';
+
+// Provider card id -> CLI bridge panel provider
+const CLI_BRIDGE_IDS = { claude: 'claude', openai: 'codex', cursor: 'cursor' };
 
 import {
   GeminiLogo,
@@ -62,6 +67,7 @@ export default function ModelProvidersSection({
   providersData = { ready: [], needsSetup: [] },
   fetchProvidersStatus,
   isCheckingProviders = false,
+  providersError = null,
   handleCleanTempFiles,
   cleaningTemp = false,
   cleanFeedback = null,
@@ -89,8 +95,152 @@ export default function ModelProvidersSection({
 
   const readyList = providersData.ready || [];
   const antigravityReady = readyList.find(p => p.id === 'antigravity');
-  const antigravityEmail = antigravityReady?.email || 'No account authenticated';
-  const antigravityVersion = antigravityReady?.version || 'v1.5.10';
+  const antigravitySignedIn = Boolean(antigravityReady?.authenticated);
+  const antigravityEmail = antigravityReady?.email || (antigravitySignedIn ? 'Signed in with Google' : 'Not signed in');
+  const antigravityVersion = antigravityReady?.version || null;
+
+  const [loginWaiting, setLoginWaiting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [pathFeedback, setPathFeedback] = useState(null);
+  const [updatingCli, setUpdatingCli] = useState(false);
+  const loginPollRef = useRef(null);
+
+  useEffect(() => () => { if (loginPollRef.current) clearInterval(loginPollRef.current); }, []);
+
+  const [loginInfo, setLoginInfo] = useState({ authUrl: null, awaitingCode: false, codeSent: false });
+  const [codeInput, setCodeInput] = useState('');
+  const [submittingCode, setSubmittingCode] = useState(false);
+  const openedAuthRef = useRef(false);
+
+  const stopLoginPoll = () => {
+    if (loginPollRef.current) clearInterval(loginPollRef.current);
+    loginPollRef.current = null;
+    setLoginWaiting(false);
+    setLoginInfo({ authUrl: null, awaitingCode: false, codeSent: false });
+    setCodeInput('');
+    openedAuthRef.current = false;
+  };
+
+  // Send the code Google shows after sign-in back to the waiting agy process.
+  const handleSubmitLoginCode = async () => {
+    if (!codeInput.trim()) return;
+    setSubmittingCode(true);
+    try {
+      const data = await postJson('/api/settings/antigravity/login-code', { code: codeInput.trim() });
+      if (data.success) {
+        setCodeInput('');
+        showNotification?.('Code sent. Finishing sign-in…', 'info');
+      } else {
+        showNotification?.(data.error || 'Could not send the code.', 'error');
+      }
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    } finally {
+      setSubmittingCode(false);
+    }
+  };
+
+  const postJson = async (url, body = {}) => {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
+  };
+
+  // Sign out: moves RuXt's token aside (backup kept) and refreshes the card.
+  const handleAntigravitySignOut = async () => {
+    if (!window.confirm('Sign out of Antigravity? The login is stored by Antigravity itself (Windows Credential Manager), so this also signs out the Antigravity CLI/IDE on this PC until you sign in again.')) return;
+    setSigningOut(true);
+    try {
+      const data = await postJson('/api/settings/antigravity/logout', { customPath: localSettings?.antigravity_custom_path });
+      if (data.success) showNotification?.(data.message || 'Signed out of Antigravity.', 'success');
+      else showNotification?.(`Sign out failed: ${data.error}`, 'error');
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    } finally {
+      setSigningOut(false);
+      fetchProvidersStatus?.();
+    }
+  };
+
+  // Add / switch Google account: launch login, then poll until it finishes.
+  const handleAddGoogleAccount = async () => {
+    if (loginWaiting) return;
+    try {
+      const data = await postJson('/api/settings/antigravity/login', { customPath: localSettings?.antigravity_custom_path });
+      if (!data.success) {
+        showNotification?.(`Login error: ${data.error}`, 'error');
+        return;
+      }
+      showNotification?.(data.message, 'info');
+      setLoginWaiting(true);
+      const startedAt = Date.now();
+      loginPollRef.current = setInterval(async () => {
+        try {
+          const st = await (await fetch('/api/settings/antigravity/login-status')).json();
+          if (st.running) {
+            setLoginInfo({ authUrl: st.authUrl, awaitingCode: st.awaitingCode, codeSent: st.codeSent });
+            if (st.authUrl && !openedAuthRef.current) {
+              openedAuthRef.current = true;
+              window.open(st.authUrl, '_blank', 'noopener');
+            }
+          }
+          if (st.done || !st.running) {
+            stopLoginPoll();
+            if (st.loggedIn) showNotification?.('Google account connected.', 'success');
+            else showNotification?.(st.error || 'Sign-in was not completed.', 'error');
+            fetchProvidersStatus?.();
+          } else if (Date.now() - startedAt > 5 * 60 * 1000) {
+            await postJson('/api/settings/antigravity/login-cancel');
+            stopLoginPoll();
+            showNotification?.('Sign-in timed out after 5 minutes.', 'error');
+          }
+        } catch (_) { /* keep polling */ }
+      }, 2000);
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    }
+  };
+
+  const handleCancelLogin = async () => {
+    await postJson('/api/settings/antigravity/login-cancel').catch(() => {});
+    stopLoginPoll();
+    fetchProvidersStatus?.();
+  };
+
+  // Validate the typed CLI path first, then save only if it is a real agy binary.
+  const handleSaveCliPath = async () => {
+    const value = (localSettings?.antigravity_custom_path || '').trim();
+    if (!value) {
+      onSaveSetting?.('antigravity_custom_path', '');
+      setPathFeedback({ type: 'success', text: 'Custom path cleared. RuXt will auto-detect agy.' });
+      fetchProvidersStatus?.();
+      return;
+    }
+    const check = await postJson('/api/settings/antigravity/validate-path', { path: value });
+    if (!check.valid) {
+      setPathFeedback({ type: 'error', text: check.reason || 'Invalid path.' });
+      return;
+    }
+    handleChange?.('antigravity_custom_path', check.binaryPath);
+    onSaveSetting?.('antigravity_custom_path', check.binaryPath);
+    setPathFeedback({ type: 'success', text: `Saved. Found agy${check.version ? ` v${check.version}` : ''}.` });
+    fetchProvidersStatus?.();
+  };
+
+  const handleUpdateCli = async () => {
+    setUpdatingCli(true);
+    setPathFeedback(null);
+    try {
+      const data = await postJson('/api/settings/antigravity/update', { customPath: localSettings?.antigravity_custom_path });
+      setPathFeedback(data.success
+        ? { type: 'success', text: `${data.message}${data.version ? ` (now v${data.version})` : ''}` }
+        : { type: 'error', text: data.error || 'Update failed.' });
+    } catch (err) {
+      setPathFeedback({ type: 'error', text: err.message });
+    } finally {
+      setUpdatingCli(false);
+      fetchProvidersStatus?.();
+    }
+  };
 
   // Active provider / Primary Brain calculation
   const currentActiveProvider = localSettings?.active_provider || providersData?.activeProvider || (readyList.length > 0 ? readyList[0].id : 'gemini');
@@ -136,17 +286,7 @@ export default function ModelProvidersSection({
 
   const handleLaunchAntigravityLogin = async (customPath) => {
     try {
-      const res = await fetch('/api/settings/antigravity/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ customPath: customPath || localSettings?.antigravity_custom_path })
-      });
-      const data = await res.json();
-      if (data.success) {
-        if (showNotification) showNotification(data.message, 'info');
-      } else {
-        if (showNotification) showNotification(`Login error: ${data.error}`, 'error');
-      }
+      await handleAddGoogleAccount();
     } catch (err) {
       if (showNotification) showNotification(err.message, 'error');
     }
@@ -196,13 +336,14 @@ export default function ModelProvidersSection({
     },
     {
       id: 'cursor',
-      name: 'Cursor AI (Agent & Editor)',
+      name: 'Cursor AI (Agent CLI)',
       vendor: 'Anysphere',
       type: 'cli',
       category: 'cli',
-      modelsDesc: 'Local Cursor IDE Session & Background Agent',
-      docsUrl: 'https://www.cursor.com/',
-      apiKeyTarget: null
+      modelsDesc: 'Cursor Agent CLI, signed in with your Cursor account',
+      docsUrl: 'https://cursor.com/docs/cli/installation',
+      apiKeyTarget: null,
+      cliOnly: true
     },
     {
       id: 'xai',
@@ -409,7 +550,7 @@ export default function ModelProvidersSection({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-1.5 rounded-2xl bg-[#0c1220]/80 border border-slate-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-1.5 rounded-2xl bg-[var(--rx-soft)]/80 border border-slate-800/80">
         {/* Category Pills */}
         <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
           {[
@@ -446,7 +587,7 @@ export default function ModelProvidersSection({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search provider, model, vendor..."
-            className="w-full bg-[#080d1a] border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/80 transition"
+            className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/80 transition"
           />
           {searchQuery && (
             <button
@@ -474,8 +615,15 @@ export default function ModelProvidersSection({
             </span>
           </div>
 
+          {providersError && !isCheckingProviders && (
+            <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300 flex items-center justify-between gap-3">
+              <span>Could not scan model providers: {providersError}. The list below may be out of date.</span>
+              <button onClick={() => fetchProvidersStatus?.()} className="px-3 py-1 rounded-lg border border-rose-500/40 hover:bg-rose-900/40 font-semibold shrink-0 cursor-pointer">Retry</button>
+            </div>
+          )}
+
           {filteredReady.length === 0 && (
-            <div className="p-6 rounded-2xl border border-dashed border-slate-800 bg-[#0d1322]/40 text-center text-xs text-slate-400">
+            <div className="p-6 rounded-2xl border border-dashed border-slate-800 bg-[var(--rx-soft)]/40 text-center text-xs text-slate-400">
               {searchQuery ? 'No connected providers match your search filter.' : 'No model providers connected yet. Connect an engine below to get started.'}
             </div>
           )}
@@ -484,8 +632,8 @@ export default function ModelProvidersSection({
           {antigravityReady && (!searchQuery || filteredReady.some(p => p.id === 'antigravity')) && (
             <div className={`rounded-2xl border transition-all duration-200 overflow-hidden shadow-sm ${
               currentActiveProvider === 'antigravity'
-                ? 'border-indigo-500/50 bg-[#0d1322] shadow-[0_0_20px_rgba(99,102,241,0.12)]'
-                : 'border-slate-800 bg-[#0d1322]/90 hover:border-slate-700/80'
+                ? 'border-indigo-500/50 bg-[var(--rx-soft)] shadow-[0_0_20px_rgba(99,102,241,0.12)]'
+                : 'border-slate-800 bg-[var(--rx-soft)]/90 hover:border-slate-700/80'
             }`}>
               <div
                 onClick={() => setExpandedProvider(prev => ({ ...prev, antigravity: !prev.antigravity }))}
@@ -523,13 +671,21 @@ export default function ModelProvidersSection({
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-[0_0_12px_rgba(52,211,153,0.15)]">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Ready</span>
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono px-2 py-0.5 bg-slate-900/90 rounded-md border border-slate-800">
-                    {antigravityVersion}
-                  </span>
+                  {antigravitySignedIn ? (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-[0_0_12px_rgba(52,211,153,0.15)]">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Ready</span>
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                      Sign in needed
+                    </span>
+                  )}
+                  {antigravityVersion && (
+                    <span className="text-xs text-slate-400 font-mono px-2 py-0.5 bg-slate-900/90 rounded-md border border-slate-800">
+                      {antigravityVersion}
+                    </span>
+                  )}
                   <button className="text-slate-400 hover:text-white p-1">
                     {expandedProvider.antigravity ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
@@ -538,9 +694,9 @@ export default function ModelProvidersSection({
 
               {/* Expanded Accordion Body */}
               {expandedProvider.antigravity && (
-                <div className="px-5 pb-5 pt-3 border-t border-slate-800/80 space-y-4 bg-[#0a0e1a]/70">
+                <div className="px-5 pb-5 pt-3 border-t border-slate-800/80 space-y-4 bg-[var(--rx-soft)]/70">
                   {/* Leftover files Inset Card */}
-                  <div className="p-4 rounded-xl border border-slate-800 bg-[#0c1220] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="p-4 rounded-xl border border-slate-800 bg-[var(--rx-soft)] flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-xs font-bold text-white">
                         <HardDrive className="w-4 h-4 text-indigo-400" />
@@ -573,26 +729,65 @@ export default function ModelProvidersSection({
                       <span>{antigravityEmail}</span>
                     </div>
                     <div className="flex items-center gap-4">
-                      <button
-                        onClick={() => {
-                          if (showNotification) showNotification('Google Account authenticated through Antigravity ACP session.', 'info');
-                        }}
-                        className="text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1 transition cursor-pointer"
-                      >
-                        <span>+ Add Google account</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          onSaveSetting('engine_status_antigravity', 'disconnected');
-                          if (showNotification) showNotification('Signed out from Antigravity session', 'info');
-                          fetchProvidersStatus();
-                        }}
-                        className="text-xs font-semibold text-slate-400 hover:text-rose-400 transition cursor-pointer"
-                      >
-                        Sign out
-                      </button>
+                      {loginWaiting ? (
+                        <>
+                          <span className="text-xs text-amber-300 animate-pulse">Waiting for Google sign-in…</span>
+                          <button onClick={handleCancelLogin} className="text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">Cancel</button>
+                        </>
+                      ) : (
+                        <button
+                          onClick={handleAddGoogleAccount}
+                          className="text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1 transition cursor-pointer"
+                        >
+                          <span>{antigravitySignedIn ? '+ Add Google account' : 'Sign in with Google'}</span>
+                        </button>
+                      )}
+                      {antigravitySignedIn && (
+                        <button
+                          onClick={handleAntigravitySignOut}
+                          disabled={signingOut}
+                          className="text-xs font-semibold text-slate-400 hover:text-rose-400 transition cursor-pointer disabled:opacity-50"
+                        >
+                          {signingOut ? 'Signing out…' : 'Sign out'}
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {loginWaiting && (
+                    <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-950/20 text-xs space-y-2.5">
+                      <p className="text-slate-200 font-semibold">Finish Google sign-in</p>
+                      <ol className="list-decimal pl-4 text-slate-400 space-y-1">
+                        <li>
+                          {loginInfo.authUrl ? (
+                            <a href={loginInfo.authUrl} target="_blank" rel="noopener noreferrer" className="text-indigo-300 hover:underline">Open the Google sign-in page</a>
+                          ) : 'Preparing the sign-in link…'}
+                          {' '}and choose your account.
+                        </li>
+                        <li>After you allow access, Google shows an authorization code (or the page URL). Copy it.</li>
+                        <li>Paste it below and press Enter.</li>
+                      </ol>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={codeInput}
+                          onChange={(e) => setCodeInput(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') handleSubmitLoginCode(); }}
+                          disabled={!loginInfo.awaitingCode || submittingCode}
+                          placeholder={loginInfo.codeSent ? 'Code sent, waiting for Google…' : 'Paste authorization code or full URL'}
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 font-mono disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSubmitLoginCode}
+                          disabled={!loginInfo.awaitingCode || submittingCode || !codeInput.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {submittingCode ? 'Sending…' : 'Submit code'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Collapsible: CLI path and updates */}
                   <div className="pt-1">
@@ -609,7 +804,7 @@ export default function ModelProvidersSection({
                         <div className="text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                           <span className="text-slate-500">Executable Binary:</span>
                           <span className="text-indigo-300 truncate max-w-lg flex items-center gap-1.5">
-                            <span>{antigravityReady?.binaryPath || 'Language Server Windows x64 (agy.exe)'}</span>
+                            <span>{antigravityReady?.binaryPath || 'Not detected'}</span>
                             {antigravityReady?.binaryPath && (
                               <button
                                 onClick={() => copyToClipboard(antigravityReady.binaryPath)}
@@ -642,18 +837,20 @@ export default function ModelProvidersSection({
                             />
                             <button
                               type="button"
-                              onClick={() => {
-                                onSaveSetting('antigravity_custom_path', localSettings?.antigravity_custom_path);
-                                if (showNotification) showNotification('Custom Antigravity path saved!', 'success');
-                                fetchProvidersStatus();
-                              }}
+                              onClick={handleSaveCliPath}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
                             >
-                              Save
+                              Validate &amp; save
                             </button>
                           </div>
+                          <p className="text-[11px] text-slate-500">Leave empty to auto-detect. Paste the full path to agy.exe; it is checked before saving.</p>
+                          {pathFeedback && (
+                            <div className={`p-2 rounded-lg border text-xs ${pathFeedback.type === 'success' ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300' : 'bg-rose-950/40 border-rose-500/30 text-rose-300'}`}>
+                              {pathFeedback.text}
+                            </div>
+                          )}
 
-                          <div className="flex items-center justify-between pt-1">
+                          <div className="flex items-center justify-between pt-1 gap-2">
                             <button
                               type="button"
                               onClick={() => handleTestAntigravity(localSettings?.antigravity_custom_path)}
@@ -664,10 +861,19 @@ export default function ModelProvidersSection({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleLaunchAntigravityLogin(localSettings?.antigravity_custom_path)}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer"
+                              onClick={handleUpdateCli}
+                              disabled={updatingCli}
+                              className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                             >
-                              Sign in with Google
+                              {updatingCli ? 'Updating…' : 'Update CLI'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchAntigravityLogin(localSettings?.antigravity_custom_path)}
+                              disabled={loginWaiting}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                            >
+                              {loginWaiting ? 'Waiting…' : 'Sign in with Google'}
                             </button>
                           </div>
 
@@ -693,9 +899,9 @@ export default function ModelProvidersSection({
                 key={p.id}
                 className={`p-4 rounded-2xl border transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                   isActive 
-                    ? 'border-indigo-500/50 bg-[#0d1322] shadow-[0_0_20px_rgba(99,102,241,0.12)]' 
-                    : 'border-slate-800 bg-[#0d1322]/80 hover:border-slate-700/80 hover:bg-[#0d1322]'
-                }`}
+                    ? 'border-indigo-500/50 bg-[var(--rx-soft)] shadow-[0_0_20px_rgba(99,102,241,0.12)]' 
+                    : 'border-slate-800 bg-[var(--rx-soft)]/80 hover:border-slate-700/80 hover:bg-[var(--rx-soft)]'
+                } ${CLI_BRIDGE_IDS[p.id] ? 'flex-wrap' : ''}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   {getProviderLogo(p.id, "w-10 h-10 shrink-0")}
@@ -752,6 +958,16 @@ export default function ModelProvidersSection({
                     </span>
                   )}
                 </div>
+                {CLI_BRIDGE_IDS[p.id] && (
+                  <CliBridgePanel
+                    provider={CLI_BRIDGE_IDS[p.id]}
+                    localSettings={localSettings}
+                    handleChange={handleChange}
+                    onSaveSetting={onSaveSetting}
+                    showNotification={showNotification}
+                    onChanged={fetchProvidersStatus}
+                  />
+                )}
               </div>
             );
           })}
@@ -779,8 +995,8 @@ export default function ModelProvidersSection({
               return (
                 <div
                   key={p.id}
-                  className={`p-4 rounded-2xl border border-slate-800/90 bg-[#0d1322]/70 hover:bg-[#0d1322] hover:border-slate-700 transition flex flex-col justify-between gap-3 group ${
-                    p.id === 'antigravity' && antigravitySetupOpen ? 'md:col-span-2' : ''
+                  className={`p-4 rounded-2xl border border-slate-800/90 bg-[var(--rx-soft)]/70 hover:bg-[var(--rx-soft)] hover:border-slate-700 transition flex flex-col justify-between gap-3 group ${
+                    (p.id === 'antigravity' && antigravitySetupOpen) || (CLI_BRIDGE_IDS[p.id] && isInlineOpen) ? 'md:col-span-2' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between w-full">
@@ -817,14 +1033,14 @@ export default function ModelProvidersSection({
                           <span>{antigravitySetupOpen ? 'Close' : 'Set up'}</span>
                           {antigravitySetupOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                         </button>
-                      ) : p.apiKeyTarget ? (
+                      ) : (p.apiKeyTarget || p.cliOnly) ? (
                         <button
                           onClick={() => {
                             if (isInlineOpen) {
                               setInlineSetupId(null);
                             } else {
                               setInlineSetupId(p.id);
-                              setInlineKeyValue(localSettings[p.apiKeyTarget] || '');
+                              setInlineKeyValue(p.apiKeyTarget ? (localSettings[p.apiKeyTarget] || '') : '');
                             }
                           }}
                           className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition group-hover:translate-x-0.5 cursor-pointer"
@@ -868,7 +1084,7 @@ export default function ModelProvidersSection({
                           value={inlineKeyValue}
                           onChange={(e) => setInlineKeyValue(e.target.value)}
                           placeholder={`Paste ${p.name} Key...`}
-                          className="flex-1 bg-[#090e1a] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                          className="flex-1 bg-[var(--rx-soft)] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                         />
                         <button
                           type="button"
@@ -890,6 +1106,20 @@ export default function ModelProvidersSection({
                           Open in API Keys tab
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {CLI_BRIDGE_IDS[p.id] && isInlineOpen && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-slate-500">{p.apiKeyTarget ? 'Or use your subscription through the CLI (no API key):' : 'Connect through the CLI:'}</p>
+                      <CliBridgePanel
+                        provider={CLI_BRIDGE_IDS[p.id]}
+                        localSettings={localSettings}
+                        handleChange={handleChange}
+                        onSaveSetting={onSaveSetting}
+                        showNotification={showNotification}
+                        onChanged={fetchProvidersStatus}
+                      />
                     </div>
                   )}
 

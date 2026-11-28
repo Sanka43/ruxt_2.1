@@ -19,10 +19,10 @@ import {
 } from 'lucide-react';
 
 const COLUMNS = [
-  { id: 'backlog', title: 'Backlog / Planned', icon: Layers, color: 'text-slate-500 dark:text-slate-400', border: 'border-slate-200 dark:border-slate-800' },
+  { id: 'backlog', title: 'To do', icon: Layers, color: 'text-slate-500 dark:text-slate-400', border: 'border-slate-200 dark:border-slate-800' },
   { id: 'in_progress', title: 'In Progress', icon: Clock, color: 'text-amber-500 dark:text-amber-400', border: 'border-amber-500/30' },
-  { id: 'review', title: 'Quality Review', icon: AlertCircle, color: 'text-indigo-500 dark:text-indigo-400', border: 'border-indigo-500/30' },
-  { id: 'done', title: 'Completed', icon: CheckCircle2, color: 'text-emerald-500 dark:text-emerald-400', border: 'border-emerald-500/30' }
+  { id: 'review', title: 'Check it over', icon: AlertCircle, color: 'text-indigo-500 dark:text-indigo-400', border: 'border-indigo-500/30' },
+  { id: 'done', title: 'Done', icon: CheckCircle2, color: 'text-emerald-500 dark:text-emerald-400', border: 'border-emerald-500/30' }
 ];
 
 export default function KanbanBoard({
@@ -106,15 +106,15 @@ export default function KanbanBoard({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                Orchestrated Kanban Pipeline
+                My projects
                 {boardroomSession && (
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-semibold font-mono">
-                    Board Room Linked
+                    Linked to a team meeting
                   </span>
                 )}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {boardroomSession ? `Active Squad Directive: "${boardroomSession.topic}"` : 'Track, reorder, and execute multi-specialist tasks step-by-step.'}
+                {boardroomSession ? `Current goal: "${boardroomSession.topic}"` : 'See what each specialist is working on, from planned to finished.'}
               </p>
             </div>
           </div>
@@ -125,7 +125,7 @@ export default function KanbanBoard({
           {/* Progress Pill */}
           <div className="px-3.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 flex items-center gap-3">
             <div className="text-right">
-              <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Pipeline Velocity</div>
+              <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Progress</div>
               <div className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{completedCount} / {tasks.length} Done ({progressPercent}%)</div>
             </div>
             <div className="w-16 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -142,7 +142,7 @@ export default function KanbanBoard({
             className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold text-xs flex items-center gap-1.5 transition shadow-xs"
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Open Board Room</span>
+            <span>Team meeting</span>
           </button>
 
           {/* Execute Next Step */}
@@ -151,10 +151,10 @@ export default function KanbanBoard({
               <button
                 onClick={onExecuteNext}
                 disabled={isExecuting || completedCount === tasks.length}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition"
+                className="min-h-[44px] px-5 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-sm flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition"
               >
                 {isExecuting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                <span>Run Next Step</span>
+                <span>Do the next step</span>
               </button>
 
               <button
@@ -163,7 +163,7 @@ export default function KanbanBoard({
                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md transition"
               >
                 <FastForward className="w-3.5 h-3.5 fill-current" />
-                <span>Auto-Run All</span>
+                <span>Do everything</span>
               </button>
             </>
           )}
@@ -174,7 +174,7 @@ export default function KanbanBoard({
             className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 font-semibold text-xs flex items-center gap-1 transition shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Task</span>
+            <span>Add a task</span>
           </button>
         </div>
       </div>
@@ -205,7 +205,7 @@ export default function KanbanBoard({
               <div className="flex-1 p-3 space-y-3 overflow-y-auto min-h-[300px]">
                 {colTasks.length === 0 ? (
                   <div className="h-32 flex flex-col items-center justify-center border-2 border-dashed border-slate-300 dark:border-slate-800/60 rounded-2xl text-slate-400 dark:text-slate-500 text-xs text-center p-3">
-                    <span>No tasks in this stage</span>
+                    <span>Nothing here yet</span>
                   </div>
                 ) : (
                   colTasks.map((t) => {
@@ -364,16 +364,16 @@ export default function KanbanBoard({
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4">Add Task to Kanban Pipeline</h3>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4">Add a task</h3>
 
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">Task Title</label>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">What needs doing?</label>
                 <input
                   type="text"
                   value={newTaskTitle}
                   onChange={(e) => setNewTaskTitle(e.target.value)}
-                  placeholder="e.g. 'Build React Navigation Bar'..."
+                  placeholder="For example: design a new menu bar"
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500"
                   required
                 />
@@ -384,14 +384,14 @@ export default function KanbanBoard({
                 <textarea
                   value={newTaskDesc}
                   onChange={(e) => setNewTaskDesc(e.target.value)}
-                  placeholder="Task requirements and scope..."
+                  placeholder="Anything that would help them get it right"
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 h-20 resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">Assign Specialist</label>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">Who should do it?</label>
                   <select
                     value={newTaskAgent}
                     onChange={(e) => setNewTaskAgent(e.target.value)}

@@ -72,7 +72,7 @@ export default function ApiKeysSection({
           placeholder="Search keys"
           value={apiKeySearchQuery}
           onChange={(e) => setApiKeySearchQuery(e.target.value)}
-          className="w-full bg-[#0d1322] border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
+          className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
         />
       </div>
 
@@ -86,7 +86,7 @@ export default function ApiKeysSection({
         <div className="space-y-5">
           {/* 0. Google Antigravity Local Engine (Zero API Key Required) */}
           {matchesSearch(['antigravity', 'google', 'gemini', 'local', 'engine', 'zero api key', 'agy']) && (
-            <div className="p-4 rounded-2xl border border-indigo-500/30 bg-[#0d1322]/90 space-y-3.5 shadow-sm">
+            <div className="p-4 rounded-2xl border border-indigo-500/30 bg-[var(--rx-soft)]/90 space-y-3.5 shadow-sm">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <AntigravityLogo className="w-9 h-9" />
@@ -114,7 +114,7 @@ export default function ApiKeysSection({
                     value={localSettings.antigravity_custom_path || ''}
                     onChange={(e) => handleChange('antigravity_custom_path', e.target.value)}
                     placeholder="e.g. C:\Users\<Username>\AppData\Local\agy\bin\agy.exe"
-                    className="flex-1 bg-[#0a0e1a] border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="flex-1 bg-[var(--rx-soft)] border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"
@@ -190,7 +190,7 @@ export default function ApiKeysSection({
 
           {/* 1. Google Gemini API Key */}
           {matchesSearch(['gemini', 'google', 'cloud']) && (
-            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0d1322]/80 space-y-3">
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[var(--rx-soft)]/80 space-y-3">
               <div className="flex items-center gap-3">
                 <GeminiLogo className="w-9 h-9" />
                 <div>
@@ -206,7 +206,7 @@ export default function ApiKeysSection({
                     value={localSettings.gemini_api_key || ''}
                     onChange={(e) => handleChange('gemini_api_key', e.target.value)}
                     placeholder="AIzaSy..."
-                    className="w-full bg-[#0a0e1a] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"
@@ -263,7 +263,7 @@ export default function ApiKeysSection({
 
           {/* 2. OpenAI API Key (Matching Image 3) */}
           {matchesSearch(['openai', 'gpt', 'codex', 'chatgpt']) && (
-            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0d1322]/80 space-y-3">
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[var(--rx-soft)]/80 space-y-3">
               <div className="flex items-center gap-3">
                 <OpenAILogo className="w-9 h-9" />
                 <div>
@@ -279,7 +279,7 @@ export default function ApiKeysSection({
                     value={localSettings.openai_api_key || ''}
                     onChange={(e) => handleChange('openai_api_key', e.target.value)}
                     placeholder="sk-..."
-                    className="w-full bg-[#0a0e1a] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"
@@ -336,7 +336,7 @@ export default function ApiKeysSection({
 
           {/* 3. Anthropic API Key (Matching Image 3) */}
           {matchesSearch(['anthropic', 'claude', 'sonnet', 'haiku']) && (
-            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0d1322]/80 space-y-3">
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[var(--rx-soft)]/80 space-y-3">
               <div className="flex items-center gap-3">
                 <ClaudeLogo className="w-9 h-9" />
                 <div>
@@ -352,7 +352,7 @@ export default function ApiKeysSection({
                     value={localSettings.anthropic_api_key || ''}
                     onChange={(e) => handleChange('anthropic_api_key', e.target.value)}
                     placeholder="sk-ant-..."
-                    className="w-full bg-[#0a0e1a] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"
@@ -409,7 +409,7 @@ export default function ApiKeysSection({
 
           {/* 4. xAI API Key (Matching Image 3) */}
           {matchesSearch(['xai', 'grok', 'twitter', 'musk']) && (
-            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0d1322]/80 space-y-3">
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[var(--rx-soft)]/80 space-y-3">
               <div className="flex items-center gap-3">
                 <GrokLogo className="w-9 h-9" />
                 <div>
@@ -425,7 +425,7 @@ export default function ApiKeysSection({
                     value={localSettings.xai_api_key || ''}
                     onChange={(e) => handleChange('xai_api_key', e.target.value)}
                     placeholder="xai-..."
-                    className="w-full bg-[#0a0e1a] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"
@@ -468,7 +468,7 @@ export default function ApiKeysSection({
 
           {/* 5. OpenRouter API Key (Matching Image 3) */}
           {matchesSearch(['openrouter', 'router', 'multi']) && (
-            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0d1322]/80 space-y-3">
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[var(--rx-soft)]/80 space-y-3">
               <div className="flex items-center gap-3">
                 <OpenRouterLogo className="w-9 h-9" />
                 <div>
@@ -484,7 +484,7 @@ export default function ApiKeysSection({
                     value={localSettings.openrouter_api_key || ''}
                     onChange={(e) => handleChange('openrouter_api_key', e.target.value)}
                     placeholder="sk-or-v1-..."
-                    className="w-full bg-[#0a0e1a] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[var(--rx-soft)] border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
                   />
                   <button
                     type="button"

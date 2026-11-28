@@ -40,7 +40,7 @@ export default function ToolApprovalPrompt() {
 
   const remembered = current.policy === 'first-use';
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
+    <div className="rx-force-dark fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-lg rounded-xl border border-amber-500/40 bg-zinc-900 p-5 text-zinc-100 shadow-2xl">
         <div className="mb-3 flex items-center gap-2 text-amber-400">
           <ShieldAlert size={20} />

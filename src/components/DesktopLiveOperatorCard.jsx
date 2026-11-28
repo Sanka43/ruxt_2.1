@@ -300,303 +300,229 @@ export default function DesktopLiveOperatorCard({ desktopAction, headless = fals
     return null;
   }
 
+  const appLabel = jobState?.appName || 'your computer';
+  const stateWord = status === 'completed' ? 'Done' : status === 'aborted' ? 'Stopped' : 'Working on it';
+  const pill = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-bold whitespace-nowrap';
+  const outlineBtn = 'min-h-[40px] px-4 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] hover:border-[var(--rx-green)] text-[13px] font-bold flex items-center gap-2 transition cursor-pointer';
+
   return (
-    <div className="mt-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-cyan-500/30 overflow-hidden shadow-md dark:shadow-2xl backdrop-blur-md">
-      {/* Top Banner Header */}
-      <div className="p-4 bg-slate-50 dark:bg-gradient-to-r dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-500 dark:text-cyan-400 shadow-md shadow-cyan-500/10">
-            <Activity className="w-5 h-5 animate-pulse" />
+    <div className="rx-home mt-4 rounded-3xl bg-[var(--rx-card)] text-[var(--rx-ink)] border border-[var(--rx-line)] overflow-hidden">
+      {/* Header */}
+      <div className="p-4 sm:p-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-full bg-[var(--rx-green)] text-white flex items-center justify-center shrink-0">
+            {status === 'completed' ? <CheckCircle2 className="w-5 h-5" /> : <Activity className="w-5 h-5 rx-pulse" />}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-900 dark:text-white tracking-wide">
-                {jobState?.taskTitle || 'Live Desktop Task Execution'}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[16px] font-extrabold tracking-[-0.02em] leading-tight">
+                {jobState?.taskTitle || 'Working on your request'}
               </span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                status === 'completed'
-                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                  : status === 'aborted'
-                  ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40'
-                  : 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 animate-pulse'
-              }`}>
-                {status === 'completed' ? '✓ Completed' : status === 'aborted' ? 'Aborted' : '⚡ Live on Work'}
+              <span
+                className={`${pill} ${
+                  status === 'completed'
+                    ? 'bg-[var(--rx-green)] text-white'
+                    : status === 'aborted'
+                      ? 'bg-rose-500/15 text-rose-500'
+                      : 'bg-[var(--rx-soft)] text-[var(--rx-green)]'
+                }`}
+              >
+                {stateWord}
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Operating <strong className="text-cyan-600 dark:text-cyan-300">{jobState?.appName || 'Desktop App'}</strong> • Zero Pre-Made Files (100% Dynamic AI Synthesis)
+            <p className="text-[13px] text-[var(--rx-muted)] mt-0.5">
+              Using <strong className="text-[var(--rx-ink)] font-bold">{appLabel}</strong> for you
             </p>
           </div>
         </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          {status === 'running' && approval && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40" role="alert">
-              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 max-w-[260px] truncate" title={approval.message}>
-                🛡️ {approval.message || 'Approve this action?'}
-              </span>
-              <button
-                onClick={() => answerApproval('approve')}
-                className="px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 text-xs font-bold transition"
-              >
-                Approve
-              </button>
-              <button
-                onClick={() => answerApproval('deny')}
-                className="px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-bold transition"
-              >
-                Deny
-              </button>
-            </div>
-          )}
+        <div className="flex items-center gap-2 flex-wrap">
           {status === 'running' && (
-            <button
-              onClick={handleAbort}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition"
-              title="Stop desktop operation"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
+            <button onClick={handleAbort} className={outlineBtn} title="Stop this task">
+              <Square className="w-3.5 h-3.5 fill-current text-rose-500" />
               Stop
             </button>
           )}
-          <button
-            onClick={() => setShowScriptModal(!showScriptModal)}
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-            title="View dynamically generated script"
-          >
-            <Code className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400" />
-            Script
-          </button>
           {jobState?.jobDir && (
-            <button
-              onClick={handleOpenExplorer}
-              className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-              title="Open folder in Windows Explorer"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-              Files
+            <button onClick={handleOpenExplorer} className={outlineBtn} title="Open the folder with the files">
+              <FolderOpen className="w-4 h-4" />
+              Open files
             </button>
           )}
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="w-full bg-slate-200 dark:bg-slate-950 h-1.5 overflow-hidden">
-        <div 
-          className="h-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 transition-all duration-300"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-4">
-        {/* Left Column: Live Steps Progress */}
-        <div className="md:col-span-5 space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2 mb-3">
-            <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            Autonomous Execution Steps
-          </h4>
-
-          <div className="space-y-2">
-            {steps.map((st, idx) => {
-              const isPast = idx < currentStepIndex || status === 'completed';
-              const isCurrent = idx === currentStepIndex && status === 'running';
-
-              return (
-                <div 
-                  key={st.id || idx}
-                  className={`p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
-                    isCurrent 
-                      ? 'bg-cyan-500/10 border-cyan-500/40 shadow-sm shadow-cyan-500/10'
-                      : isPast
-                      ? 'bg-slate-950/60 border-slate-800/80 text-slate-300'
-                      : 'bg-slate-950/30 border-slate-900 text-slate-500'
-                  }`}
-                >
-                  <div className="mt-0.5">
-                    {isPast ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : isCurrent ? (
-                      <Loader2 className="w-4 h-4 text-cyan-400 animate-spin shrink-0" />
-                    ) : (
-                      <div className="w-4 h-4 rounded-full border border-slate-700 flex items-center justify-center text-[9px] font-bold text-slate-500 shrink-0">
-                        {idx + 1}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-xs font-semibold leading-tight ${isCurrent ? 'text-cyan-200' : isPast ? 'text-slate-200' : 'text-slate-500'}`}>
-                      {st.description}
-                    </p>
-                    {isCurrent && (
-                      <span className="inline-block mt-1 text-[10px] text-cyan-400 font-medium">
-                        Active on screen...
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+      {/* Needs the user's OK */}
+      {status === 'running' && approval && (
+        <div className="mx-4 sm:mx-5 mb-4 p-4 rounded-2xl bg-[var(--rx-soft)] border border-[var(--rx-green)] flex items-center justify-between gap-3 flex-wrap" role="alert">
+          <div className="text-[14px] font-bold min-w-0">
+            I need your OK first
+            <div className="text-[13px] font-medium text-[var(--rx-muted)] mt-0.5 break-words">{approval.message || 'Is it fine to go ahead with this step?'}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => answerApproval('approve')}
+              className="min-h-[40px] px-5 rounded-full bg-[var(--rx-green)] hover:brightness-110 text-white text-[13px] font-bold transition cursor-pointer"
+            >
+              Yes, go ahead
+            </button>
+            <button onClick={() => answerApproval('deny')} className={outlineBtn}>
+              No
+            </button>
           </div>
         </div>
+      )}
 
-        {/* Right Column: Live Vision Screen Viewport or Document / Turntable Preview */}
-        <div className="md:col-span-7 flex flex-col gap-3">
-          {visionSnapshot || jobState?.previewType === 'vision_stream' ? (
-            /* Real-time Vision Screen Monitor Viewport */
-            <div className="relative rounded-xl bg-slate-950 border border-cyan-500/35 p-3 flex flex-col overflow-hidden shadow-lg shadow-cyan-950/20">
-              <div className="flex items-center justify-between text-slate-400 mb-2 border-b border-slate-800/80 pb-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_8px_#38bdf8]" />
-                  <span className="text-[11px] font-bold text-white tracking-wide flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5 text-cyan-400" />
-                    Live Computer Vision Screen Monitor
-                  </span>
-                </div>
-                <span className="text-[10px] text-cyan-300 font-semibold bg-cyan-500/15 px-2 py-0.5 rounded border border-cyan-500/30">
-                  Real-time Display Feed
-                </span>
-              </div>
+      {/* Progress */}
+      <div className="w-full bg-[var(--rx-soft)] h-2 overflow-hidden">
+        <div className="h-full bg-[var(--rx-green)] transition-all duration-300" style={{ width: `${progress}%` }} />
+      </div>
 
-              {visionSnapshot ? (
-                <div className="relative w-full aspect-video rounded-lg overflow-hidden border border-slate-800 bg-black flex items-center justify-center">
-                  <img 
-                    src={visionSnapshot} 
-                    alt="Active Desktop Screen" 
-                    className="w-full h-full object-contain"
-                  />
-                  {targetCoord && (
-                    <div 
-                      className="absolute w-8 h-8 -ml-4 -mt-4 rounded-full border-2 border-rose-500 bg-rose-500/20 animate-ping flex items-center justify-center pointer-events-none"
-                      style={{
-                        left: `${Math.min(95, Math.max(5, (targetCoord.x / 1536) * 100))}%`,
-                        top: `${Math.min(95, Math.max(5, (targetCoord.y / 864) * 100))}%`
-                      }}
-                    >
-                      <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+      <div className={`p-4 sm:p-5 grid grid-cols-1 gap-5 ${visionSnapshot || jobState?.previewType === 'vision_stream' || jobState?.appSlug === 'notepad' || jobState?.previewType === 'text' ? 'md:grid-cols-12' : ''}`}>
+        {/* Steps */}
+        <div className="md:col-span-5 space-y-2.5">
+          <h4 className="text-[14px] font-bold flex items-center gap-2 mb-1">
+            <Layers className="w-4 h-4 text-[var(--rx-green)]" />
+            What I am doing
+          </h4>
+
+          {steps.map((st, idx) => {
+            const isPast = idx < currentStepIndex || status === 'completed';
+            const isCurrent = idx === currentStepIndex && status === 'running';
+            return (
+              <div
+                key={st.id || idx}
+                className={`p-3 rounded-2xl border flex items-start gap-3 ${
+                  isCurrent ? 'bg-[var(--rx-soft)] border-[var(--rx-green)]' : 'bg-[var(--rx-bg)] border-[var(--rx-line)]'
+                }`}
+              >
+                <div className="mt-0.5 shrink-0">
+                  {isPast ? (
+                    <CheckCircle2 className="w-5 h-5 text-[var(--rx-green)]" />
+                  ) : isCurrent ? (
+                    <Loader2 className="w-5 h-5 text-[var(--rx-green)] animate-spin" />
+                  ) : (
+                    <div className="w-5 h-5 rounded-full border border-[var(--rx-line)] flex items-center justify-center text-[11px] font-bold text-[var(--rx-muted)]">
+                      {idx + 1}
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="w-full aspect-video rounded-lg border border-dashed border-slate-800 bg-slate-900/40 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
-                  <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />
-                  <span>Capturing real-time screen display for AI Vision...</span>
+                <div className="min-w-0 flex-1">
+                  <p className={`text-[14px] font-semibold leading-snug ${isPast || isCurrent ? '' : 'text-[var(--rx-muted)]'}`}>
+                    {st.description}
+                  </p>
+                  {isCurrent && <span className="inline-block mt-1 text-[12px] text-[var(--rx-green)] font-bold">Working on this now…</span>}
                 </div>
-              )}
+              </div>
+            );
+          })}
+        </div>
 
-              {aiThought && (
-                <div className="mt-2 text-[11px] bg-cyan-950/40 border border-cyan-800/50 rounded-lg p-2 text-cyan-200 flex items-start gap-1.5">
-                  <span className="text-sm">🧠</span>
-                  <div>
-                    <strong className="text-cyan-400">AI Vision Reasoning:</strong> {aiThought}
+        {/* Live preview, only when there is something real to show */}
+        {(visionSnapshot || jobState?.previewType === 'vision_stream') ? (
+          <div className="md:col-span-7 rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-line)] p-3">
+            <div className="text-[14px] font-bold flex items-center gap-2 mb-2.5">
+              <Eye className="w-4 h-4 text-[var(--rx-green)]" />
+              What I see on your screen
+            </div>
+            {visionSnapshot ? (
+              <div className="relative w-full aspect-video rounded-xl overflow-hidden border border-[var(--rx-line)] bg-black flex items-center justify-center">
+                <img src={visionSnapshot} alt="Your screen right now" className="w-full h-full object-contain" />
+                {targetCoord && (
+                  <div
+                    className="absolute w-8 h-8 -ml-4 -mt-4 rounded-full border-2 border-rose-500 bg-rose-500/20 animate-ping flex items-center justify-center pointer-events-none"
+                    style={{
+                      left: `${Math.min(95, Math.max(5, (targetCoord.x / 1536) * 100))}%`,
+                      top: `${Math.min(95, Math.max(5, (targetCoord.y / 864) * 100))}%`
+                    }}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            ) : (
+              <div className="w-full aspect-video rounded-xl border border-dashed border-[var(--rx-line)] flex flex-col items-center justify-center gap-2 text-[var(--rx-muted)] text-[13px]">
+                <Loader2 className="w-5 h-5 text-[var(--rx-green)] animate-spin" />
+                <span>Looking at your screen…</span>
+              </div>
+            )}
+            {aiThought && (
+              <div className="mt-2.5 text-[13px] bg-[var(--rx-soft)] rounded-xl p-3 text-[var(--rx-ink)] leading-relaxed">
+                <strong className="font-bold">What I am thinking:</strong> {aiThought}
+              </div>
+            )}
+          </div>
+        ) : (jobState?.appSlug === 'notepad' || jobState?.previewType === 'text') ? (
+          <div className="md:col-span-7 rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-line)] p-3">
+            <div className="text-[14px] font-bold mb-2.5">Your document</div>
+            <div className="max-h-44 overflow-y-auto whitespace-pre-wrap leading-relaxed bg-[var(--rx-card)] p-3 rounded-xl border border-[var(--rx-line)] text-[14px] select-text">
+              {jobState?.scriptCode || 'Writing your document…'}
             </div>
-          ) : jobState?.appSlug === 'notepad' || jobState?.previewType === 'text' ? (
-            /* Live Notepad Document Preview */
-            <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 flex flex-col font-mono text-xs shadow-inner">
-              <div className="flex items-center justify-between text-slate-400 mb-2 border-b border-slate-800/80 pb-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-[11px] font-bold text-white tracking-wide">
-                    📄 Document Content ({jobState?.scriptFilename || 'document.txt'})
-                  </span>
-                </div>
-                <span className="text-[10px] text-emerald-300 font-semibold bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
-                  Live Document
-                </span>
-              </div>
+          </div>
+        ) : null}
+      </div>
 
-              <div className="max-h-36 overflow-y-auto whitespace-pre-wrap text-emerald-200/90 leading-relaxed bg-slate-900/80 p-2.5 rounded-lg border border-slate-800 text-[11px]">
-                {jobState?.scriptCode || "Drafting document content..."}
-              </div>
+      {/* Open the app */}
+      {jobState?.appName && (
+        <div className="px-4 sm:px-5 pb-4 flex items-center justify-between gap-3 flex-wrap">
+          <button onClick={handleLaunchApp} className={outlineBtn}>
+            <ExternalLink className="w-4 h-4" />
+            Open {jobState.appName}
+          </button>
+          <button
+            onClick={() => setShowScriptModal(!showScriptModal)}
+            className="text-[13px] font-bold text-[var(--rx-muted)] hover:text-[var(--rx-ink)] flex items-center gap-1.5 cursor-pointer"
+            aria-expanded={showScriptModal}
+          >
+            <ChevronRight className={`w-4 h-4 transition ${showScriptModal ? 'rotate-90' : ''}`} />
+            {showScriptModal ? 'Hide the technical details' : 'Show the technical details'}
+          </button>
+        </div>
+      )}
+      {!jobState?.appName && (
+        <div className="px-4 sm:px-5 pb-4 flex justify-end">
+          <button
+            onClick={() => setShowScriptModal(!showScriptModal)}
+            className="text-[13px] font-bold text-[var(--rx-muted)] hover:text-[var(--rx-ink)] flex items-center gap-1.5 cursor-pointer"
+            aria-expanded={showScriptModal}
+          >
+            <ChevronRight className={`w-4 h-4 transition ${showScriptModal ? 'rotate-90' : ''}`} />
+            {showScriptModal ? 'Hide the technical details' : 'Show the technical details'}
+          </button>
+        </div>
+      )}
 
-              <div className="w-full flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800/80 mt-2 pt-1.5">
-                <span>App: <strong className="text-white">{jobState?.appName || 'Text Editor'}</strong></span>
-                <button 
-                  onClick={handleLaunchApp}
-                  className="text-cyan-400 hover:text-cyan-300 font-bold flex items-center gap-1 transition"
-                >
-                  Open App <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* 3D WebGL Turntable Preview */
-            <div className="relative rounded-xl bg-slate-950 border border-slate-800 p-2 flex flex-col items-center justify-center overflow-hidden">
-              <div className="absolute top-2 left-3 flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider z-10">
-                <Eye className="w-3 h-3 text-cyan-400" />
-                <span>Interactive 3D Viewport Turntable</span>
-              </div>
-
-              <canvas 
-                ref={canvasRef} 
-                width={340} 
-                height={140}
-                className="max-w-full cursor-grab active:cursor-grabbing"
-              />
-
-              <div className="w-full flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800/80 pt-1.5 px-2">
-                <span>Model: <strong className="text-white">{jobState?.appName} 3D Asset</strong></span>
-                <button 
-                  onClick={handleLaunchApp}
-                  className="text-cyan-400 hover:text-cyan-300 font-bold flex items-center gap-1 transition"
-                >
-                  Open in {jobState?.appName || 'App'} <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Live Terminal Output Stream */}
-          <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 flex-1 flex flex-col font-mono text-[11px]">
-            <div className="flex items-center justify-between text-slate-400 mb-2 border-b border-slate-800/60 pb-1.5">
-              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                Live Execution Console
-              </span>
-              <span className="text-[10px] text-slate-500">
-                {logs.length} events logged
-              </span>
-            </div>
-
-            <div className="max-h-32 overflow-y-auto space-y-1 text-slate-300 pr-1">
+      {/* Technical details: hidden by default, for people who want them */}
+      {showScriptModal && (
+        <div className="border-t border-[var(--rx-line)] p-4 sm:p-5 bg-[var(--rx-bg)] space-y-4">
+          <div>
+            <div className="text-[13px] font-bold text-[var(--rx-muted)] mb-2">Activity log ({logs.length})</div>
+            <div className="max-h-40 overflow-y-auto space-y-1 font-mono text-[12px] text-[var(--rx-muted)] bg-[var(--rx-card)] border border-[var(--rx-line)] rounded-xl p-3 select-text">
               {logs.length === 0 ? (
-                <p className="text-slate-600 italic">Connecting to desktop operator stream...</p>
+                <p className="italic">Nothing logged yet…</p>
               ) : (
                 logs.map((log, i) => (
-                  <div key={i} className="leading-relaxed">
-                    <span className="text-cyan-400 mr-1.5">❯</span>
-                    <span>{log}</span>
-                  </div>
+                  <div key={i} className="leading-relaxed break-words">{log}</div>
                 ))
               )}
               <div ref={logEndRef} />
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Script Modal */}
-      {showScriptModal && jobState?.scriptCode && (
-        <div className="border-t border-slate-800 p-4 bg-slate-950/95">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Code className="w-3.5 h-3.5 text-cyan-400" />
-              Dynamically Generated Script ({jobState?.scriptFilename || 'task.py'})
-            </span>
-            <button
-              onClick={copyScript}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium flex items-center gap-1 transition"
-            >
-              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Copied' : 'Copy Code'}
-            </button>
-          </div>
-          <pre className="max-h-48 overflow-y-auto p-3 rounded-lg bg-slate-900 text-cyan-200 text-xs font-mono border border-slate-800">
-            {jobState.scriptCode}
-          </pre>
+          {jobState?.scriptCode && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[13px] font-bold text-[var(--rx-muted)]">Script ({jobState?.scriptFilename || 'task'})</span>
+                <button onClick={copyScript} className="min-h-[32px] px-3 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] text-[12px] font-bold flex items-center gap-1.5 cursor-pointer">
+                  {copied ? <Check className="w-3.5 h-3.5 text-[var(--rx-green)]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <pre className="max-h-48 overflow-auto p-3 rounded-xl bg-[var(--rx-card)] border border-[var(--rx-line)] text-[var(--rx-ink)] text-[12px] font-mono select-text">
+                {jobState.scriptCode}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>

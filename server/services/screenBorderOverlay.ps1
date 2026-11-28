@@ -1,3 +1,5 @@
+param([int]$ParentPid = 0)
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
@@ -44,7 +46,9 @@ public class ScreenBorderForm : Form {
 
     private System.Windows.Forms.Timer animTimer;
     private System.Windows.Forms.Timer escCheckTimer;
+    private System.Windows.Forms.Timer parentWatchTimer;
     private float animPhase = 0f;
+    public static int ParentPid = 0;
 
     public ScreenBorderForm() {
         this.FormBorderStyle = FormBorderStyle.None;
@@ -84,6 +88,21 @@ public class ScreenBorderForm : Form {
             }
         };
         escCheckTimer.Start();
+
+        // Self-destruct when the app/server that launched us is gone (exe closed or crashed)
+        if (ParentPid > 0) {
+            parentWatchTimer = new System.Windows.Forms.Timer();
+            parentWatchTimer.Interval = 1000;
+            parentWatchTimer.Tick += (s, e) => {
+                bool alive = true;
+                try {
+                    var p = System.Diagnostics.Process.GetProcessById(ParentPid);
+                    alive = !p.HasExited;
+                } catch { alive = false; }
+                if (!alive) Application.Exit();
+            };
+            parentWatchTimer.Start();
+        }
     }
 
     protected override void OnHandleCreated(EventArgs e) {
@@ -98,30 +117,27 @@ public class ScreenBorderForm : Form {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        int borderWidth = 7;
+        // Dark-green glowing vignette border (matches public/overlay.html)
+        double phase = (Math.Sin(Environment.TickCount / 1500.0) + 1.0) / 2.0; // 0..1 slow pulse
+        int borderWidth = 4;
         Rectangle rect = new Rectangle(borderWidth / 2, borderWidth / 2, this.Width - borderWidth, this.Height - borderWidth);
 
-        // Dynamic multi-color neon gradient: Cyan (#06b6d4) -> Violet (#8b5cf6) -> Pink (#ec4899) -> Emerald (#10b981)
-        using (LinearGradientBrush brush = new LinearGradientBrush(
-            rect, 
-            Color.FromArgb(255, 6, 182, 212),
-            Color.FromArgb(255, 139, 92, 246),
-            LinearGradientMode.ForwardDiagonal)) {
-
-            ColorBlend blend = new ColorBlend(5);
-            blend.Colors = new Color[] {
-                Color.FromArgb(255, 6, 182, 212),
-                Color.FromArgb(255, 139, 92, 246),
-                Color.FromArgb(255, 236, 72, 153),
-                Color.FromArgb(255, 16, 185, 129),
-                Color.FromArgb(255, 6, 182, 212)
-            };
-            blend.Positions = new float[] { 0.0f, 0.28f, 0.58f, 0.85f, 1.0f };
-            brush.InterpolationColors = blend;
-
-            using (Pen pen = new Pen(brush, borderWidth)) {
-                g.DrawRectangle(pen, rect);
+        // Soft inner glow: wide translucent strokes that fade toward the screen centre
+        int[] glowWidths = new int[] { 160, 110, 70, 36 };
+        int[] glowAlphas = new int[] { 22, 34, 52, 80 };
+        for (int i = 0; i < glowWidths.Length; i++) {
+            int w = glowWidths[i];
+            int a = (int)(glowAlphas[i] * (0.85 + 0.15 * phase));
+            using (Pen glow = new Pen(Color.FromArgb(a, 5, 150, 105), w)) {
+                glow.LineJoin = LineJoin.Round;
+                Rectangle gr = new Rectangle(w / 2, w / 2, this.Width - w, this.Height - w);
+                e.Graphics.DrawRectangle(glow, gr);
             }
+        }
+
+        int r = (int)(4 + (16 - 4) * phase), gch = (int)(120 + (185 - 120) * phase), bch = (int)(87 + (129 - 87) * phase);
+        using (Pen pen = new Pen(Color.FromArgb(255, r, gch, bch), borderWidth)) {
+            g.DrawRectangle(pen, rect);
         }
     }
 
@@ -142,4 +158,5 @@ public class ScreenBorderForm : Form {
 
 Add-Type -TypeDefinition $code -ReferencedAssemblies System.Windows.Forms, System.Drawing
 
+[ScreenBorderForm]::ParentPid = $ParentPid
 [ScreenBorderForm]::RunForm()

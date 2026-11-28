@@ -125,6 +125,16 @@ function installContentSecurityPolicy() {
   });
 }
 
+function destroyOverlayWindow() {
+  try {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.destroy();
+    }
+  } catch (_) {}
+  overlayWindow = null;
+  try { globalShortcut.unregister('Escape'); } catch (_) {}
+}
+
 function createOrGetOverlayWindow() {
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     return overlayWindow;
@@ -579,6 +589,9 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // The border/HUD overlay is its own window; if it stays alive the app never
+    // quits (window-all-closed never fires) and the border stays on screen.
+    destroyOverlayWindow();
   });
 }
 
@@ -707,10 +720,12 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   quitting = true;
+  destroyOverlayWindow();
 });
 
 app.on('will-quit', () => {
   quitting = true;
+  destroyOverlayWindow();
   if (serverProcess) {
     serverProcess.kill();
   }

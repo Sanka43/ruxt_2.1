@@ -175,414 +175,396 @@ export default function BoardRoomPanel({
     }
   };
 
+  const chip = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap';
   const getPhaseBadge = (phase) => {
     switch (phase) {
       case 'opening':
-        return <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-bold">LEADER OPENING</span>;
+        return <span className={`${chip} bg-[var(--rx-soft)] text-[var(--rx-ink)]`}>Kick-off</span>;
       case 'proposal':
-        return <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 text-[9px] font-bold">UX PROPOSAL</span>;
+        return <span className={`${chip} bg-[var(--rx-soft)] text-[var(--rx-ink)]`}>Idea</span>;
       case 'critique':
-        return <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 text-[9px] font-bold">SECURITY & CLOUD</span>;
+        return <span className={`${chip} bg-[var(--rx-soft)] text-[var(--rx-ink)]`}>Safety check</span>;
       case 'analysis':
       case 'domain_strategy':
       case 'seo_traffic':
       case 'compliance_audit':
       case 'strategic_analysis':
-        return <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[9px] font-bold">DOMAIN ANALYSIS</span>;
+        return <span className={`${chip} bg-[var(--rx-soft)] text-[var(--rx-ink)]`}>Expert view</span>;
       case 'decision':
-        return <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-extrabold tracking-wide">CONSENSUS</span>;
+        return <span className={`${chip} bg-[var(--rx-green)] text-white`}>Decision</span>;
       default:
-        return <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-semibold">DEBATE</span>;
+        return <span className={`${chip} bg-[var(--rx-soft)] text-[var(--rx-muted)]`}>Discussion</span>;
     }
   };
 
+  const statusLabel = (s) => (s === 'done' ? 'Done' : s === 'in_progress' ? 'Working on it' : s === 'review' ? 'Check it over' : 'To do');
+  const priorityLabel = (p) => {
+    const v = String(p || '').toLowerCase();
+    if (v === 'high' || v === 'critical') return 'Important';
+    if (v === 'low') return 'Can wait';
+    return 'Normal';
+  };
+  const avatarOf = (slug) => (getAgentAvatar ? getAgentAvatar(slug) : `/agent-avatars/${slug}.png`);
+
   return (
-    <aside 
-      className={`fixed top-0 right-0 h-full z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-l border-slate-200 dark:border-slate-800/80 shadow-2xl flex flex-col transition-all duration-300 ${
+    <aside
+      className={`rx-home fixed top-0 right-0 h-full z-40 bg-[var(--rx-bg)] text-[var(--rx-ink)] border-l border-[var(--rx-line)] shadow-2xl flex flex-col transition-all duration-300 ${
         isExpanded ? 'w-full md:w-[680px]' : 'w-full md:w-[440px]'
       }`}
     >
-      {/* Top Header */}
-      <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-900/60">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500/20 to-indigo-500/20 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-300 shadow-xs">
-            <Users className="w-4 h-4" />
+      {/* Header */}
+      <div className="px-5 min-h-[72px] border-b border-[var(--rx-line)] bg-[var(--rx-card)] flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-full bg-[var(--rx-green)] text-white flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white tracking-wide uppercase">Executive Board Room</h3>
+              <h3 className="text-[17px] font-extrabold tracking-[-0.02em] leading-tight">Team meeting</h3>
               {isLiveStreaming ? (
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-[9px] font-extrabold tracking-wide animate-pulse">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  LIVE DELIBERATING
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 rx-pulse" />
+                  Happening now
                 </span>
-              ) : (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[9px] font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                  ACTIVE
+              ) : boardroomSession ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--rx-soft)] text-[var(--rx-muted)] text-[11px] font-bold">
+                  Finished
                 </span>
-              )}
+              ) : null}
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400">Live Multi-Agent Deliberation & Decision Center</p>
+            <p className="text-[13px] text-[var(--rx-muted)] leading-tight mt-0.5 truncate">Your specialists talk it through together</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => setIsExpanded(!isExpanded)}
-            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title={isExpanded ? 'Collapse width' : 'Expand width'}
+            className="hidden md:flex w-10 h-10 rounded-full items-center justify-center text-[var(--rx-muted)] hover:text-[var(--rx-ink)] hover:bg-[var(--rx-soft)] transition cursor-pointer"
+            title={isExpanded ? 'Make narrower' : 'Make wider'}
+            aria-label={isExpanded ? 'Make narrower' : 'Make wider'}
           >
-            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title="Close Board Room Panel"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--rx-muted)] hover:text-[var(--rx-ink)] hover:bg-[var(--rx-soft)] transition cursor-pointer"
+            title="Close team meeting"
+            aria-label="Close team meeting"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
       </div>
 
-      {/* Progress & Quick Metrics Bar */}
+      {/* Goal + progress + live controls */}
       {boardroomSession && (
-        <div className="px-4 py-2.5 bg-slate-50/50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800/80">
-          <div className="flex items-center justify-between text-[11px] mb-1.5">
-            <span className="text-slate-600 dark:text-slate-400 truncate max-w-[240px] font-medium" title={boardroomSession.topic}>
-              🎯 {boardroomSession.topic}
-            </span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
-              {completedCount} / {boardroomTasks.length} ({progressPercent}%)
-            </span>
+        <div className="px-5 py-4 border-b border-[var(--rx-line)] bg-[var(--rx-card)]/60 shrink-0 space-y-3">
+          <div>
+            <div className="text-[12px] font-bold text-[var(--rx-muted)]">The goal</div>
+            <div className="text-[15px] font-bold leading-snug mt-0.5 line-clamp-2" title={boardroomSession.topic}>
+              {boardroomSession.topic}
+            </div>
           </div>
-          <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div 
-              className="h-full bg-gradient-to-r from-indigo-500 via-amber-400 to-emerald-500 transition-all duration-500 rounded-full"
-              style={{ width: `${progressPercent}%` }}
-            />
+
+          {boardroomTasks.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between text-[13px] mb-1.5">
+                <span className="text-[var(--rx-muted)] font-medium">Progress</span>
+                <span className="font-bold">{completedCount} of {boardroomTasks.length} steps done</span>
+              </div>
+              <div className="w-full h-2.5 bg-[var(--rx-soft)] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[var(--rx-green)] transition-all duration-500 rounded-full"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] text-[var(--rx-muted)] font-medium min-w-0">
+              <Radio className={`w-4 h-4 shrink-0 ${isLiveStreaming ? 'text-rose-500 rx-pulse' : ''}`} />
+              <span className="truncate">{isLiveStreaming ? 'The team is talking it through' : 'Meeting finished'}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isLiveStreaming ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSpeedChange(playbackSpeed === '1x' ? '2x' : '1x')}
+                    className={`min-h-[36px] px-3.5 rounded-full border text-[13px] font-bold transition cursor-pointer ${
+                      playbackSpeed === '2x'
+                        ? 'bg-[var(--rx-ink)] text-[var(--rx-bg)] border-[var(--rx-ink)]'
+                        : 'bg-[var(--rx-card)] text-[var(--rx-ink)] border-[var(--rx-line)] hover:border-[var(--rx-green)]'
+                    }`}
+                    title="Change how fast the meeting plays"
+                  >
+                    {playbackSpeed === '2x' ? 'Faster' : 'Normal speed'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSkipToConsensus}
+                    className="min-h-[36px] px-3.5 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] hover:border-[var(--rx-green)] text-[13px] font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    title="Jump to the final decision"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    Skip to decision
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startLiveStream(boardroomSession.id, playbackSpeed)}
+                  className="min-h-[36px] px-4 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] hover:border-[var(--rx-green)] text-[13px] font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  title="Watch the meeting again"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Watch again
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Live Stream Controls Toolbar */}
-      {boardroomSession && (
-        <div className="px-4 py-2 bg-slate-100/60 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
-          <div className="flex items-center gap-2">
-            <Radio className={`w-3.5 h-3.5 ${isLiveStreaming ? 'text-rose-500 animate-pulse' : 'text-slate-400'}`} />
-            <span className="text-slate-600 dark:text-slate-300 font-medium">
-              {isLiveStreaming ? 'Streaming Dialogue Live' : 'Deliberation Complete'}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {isLiveStreaming ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSpeedChange(playbackSpeed === '1x' ? '2x' : '1x')}
-                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
-                    playbackSpeed === '2x' 
-                      ? 'bg-amber-500 text-slate-950 border-amber-500' 
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                  }`}
-                  title="Toggle 2x Speed"
-                >
-                  {playbackSpeed === '2x' ? '2x Fast' : '1x Live'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSkipToConsensus}
-                  className="px-2 py-0.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[10px] font-bold transition flex items-center gap-1"
-                  title="Skip directly to Consensus Decision"
-                >
-                  <Zap className="w-2.5 h-2.5" />
-                  Skip
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => startLiveStream(boardroomSession.id, playbackSpeed)}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold transition flex items-center gap-1"
-                title="Replay live speaker turns"
-              >
-                <RefreshCw className="w-2.5 h-2.5" />
-                Replay Live
-              </button>
-            )}
-          </div>
+      {/* Tabs */}
+      <div className="px-5 pt-4 shrink-0">
+        <div className="flex p-1 rounded-full bg-[var(--rx-soft)] border border-[var(--rx-line)]">
+          {[
+            { id: 'deliberation', label: `Conversation (${displayedMessages.length})`, Icon: MessageSquare },
+            { id: 'tasks', label: `Who does what (${boardroomTasks.length})`, Icon: Layers },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`flex-1 min-h-[40px] px-3 rounded-full flex items-center justify-center gap-2 text-[13px] font-bold transition cursor-pointer ${
+                activeTab === id
+                  ? 'bg-[var(--rx-card)] text-[var(--rx-ink)] shadow-sm'
+                  : 'text-[var(--rx-muted)] hover:text-[var(--rx-ink)]'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
         </div>
-      )}
-
-      {/* Tab Selectors */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 text-xs">
-        <button
-          onClick={() => setActiveTab('deliberation')}
-          className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-2 font-semibold transition ${
-            activeTab === 'deliberation'
-              ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-500 bg-amber-50/50 dark:bg-amber-500/5'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <MessageSquare className="w-3.5 h-3.5" />
-          Board Deliberation ({displayedMessages.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('tasks')}
-          className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-2 font-semibold transition ${
-            activeTab === 'tasks'
-              ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-500 bg-indigo-50/50 dark:bg-indigo-500/5'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          Member Tasks ({boardroomTasks.length})
-        </button>
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
         {activeTab === 'deliberation' ? (
           <>
-            {/* New Topic Quick Trigger */}
-            <form onSubmit={handleStartSubmit} className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-              <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                Convene Team Board Room on New Goal:
+            {/* Start a new meeting */}
+            <form onSubmit={handleStartSubmit} className="p-4 rounded-3xl bg-[var(--rx-card)] border border-[var(--rx-line)] space-y-3">
+              <label htmlFor="rx-meeting-topic" className="text-[14px] font-bold flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[var(--rx-green)]" />
+                Start a new team meeting
               </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newTopic}
-                  onChange={(e) => setNewTopic(e.target.value)}
-                  placeholder="e.g. 'Build Car Rental Platform with Instant Booking'..."
-                  className="flex-1 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 transition"
-                />
-                <button
-                  type="submit"
-                  disabled={!newTopic.trim()}
-                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-bold text-xs transition shrink-0 shadow-xs"
-                >
-                  Convene
-                </button>
-              </div>
+              <input
+                id="rx-meeting-topic"
+                type="text"
+                value={newTopic}
+                onChange={(e) => setNewTopic(e.target.value)}
+                placeholder="What should the team talk about? e.g. plan my bakery launch"
+                className="w-full min-h-[46px] rounded-full bg-[var(--rx-bg)] border border-[var(--rx-line)] px-5 text-[14px] text-[var(--rx-ink)] placeholder:text-[var(--rx-muted)]/70 focus:outline-none focus:border-[var(--rx-green)] transition"
+              />
+              <button
+                type="submit"
+                disabled={!newTopic.trim()}
+                className="w-full min-h-[46px] rounded-full bg-[var(--rx-green)] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-[14px] transition cursor-pointer"
+              >
+                Start the meeting
+              </button>
             </form>
 
-            {/* Live Speaker Spotlight Card */}
+            {/* Who is speaking right now */}
             {currentSpeaker && (
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-indigo-500/15 border-2 border-amber-500/50 shadow-lg shadow-amber-500/10 animate-in fade-in zoom-in-95 duration-200">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="relative">
-                      <img
-                        src={getAgentAvatar ? getAgentAvatar(currentSpeaker.agent_slug) : `/agent-avatars/${currentSpeaker.agent_slug}.png`}
-                        alt={currentSpeaker.agent_name}
-                        className="w-8 h-8 rounded-xl object-cover ring-2 ring-amber-400 shadow-md"
-                        onError={(e) => { e.target.src = '/agent-avatars/ruxt.png'; }}
-                      />
-                      <span className="absolute -bottom-1 -right-1 w-3 h-3 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-950 animate-ping" />
-                      <span className="absolute -bottom-1 -right-1 w-3 h-3 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-950" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                          {currentSpeaker.agent_name}
-                        </span>
-                        {getPhaseBadge(currentSpeaker.phase)}
-                      </div>
-                      <p className="text-[10px] text-slate-600 dark:text-slate-300">
-                        {currentSpeaker.agent_role}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Audio Equalizer Waves Animation */}
-                  <div className="flex items-center gap-1 pr-2">
-                    <span className="w-1 h-3 bg-rose-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                    <span className="w-1 h-5 bg-amber-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                    <span className="w-1 h-6 bg-indigo-500 rounded-full animate-bounce [animation-delay:300ms]" />
-                    <span className="w-1 h-4 bg-emerald-500 rounded-full animate-bounce [animation-delay:200ms]" />
+              <div className="p-4 rounded-3xl bg-[var(--rx-card)] border-2 border-[var(--rx-green)] flex items-center gap-3">
+                <div className="relative shrink-0">
+                  <img
+                    src={avatarOf(currentSpeaker.agent_slug)}
+                    alt={currentSpeaker.agent_name}
+                    className="w-12 h-12 rounded-full object-cover bg-[var(--rx-soft)]"
+                    onError={(e) => { e.target.src = '/agent-avatars/ruxt.png'; }}
+                  />
+                  <span className="absolute right-0 bottom-0 w-3.5 h-3.5 rounded-full bg-emerald-500 rx-pulse border-2 border-[var(--rx-card)]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-bold truncate">{currentSpeaker.agent_name} is speaking</div>
+                  <div className="text-[13px] text-[var(--rx-muted)] truncate">
+                    {currentSpeaker.agent_role} · {currentSpeaker.index} of {currentSpeaker.total}
                   </div>
                 </div>
-
-                <div className="text-[11px] font-medium text-amber-800 dark:text-amber-300 flex items-center gap-2 mt-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                  <span>Deliberating live in the Board Room... ({currentSpeaker.index} / {currentSpeaker.total})</span>
+                <div className="flex items-end gap-1 h-6 shrink-0" aria-hidden="true">
+                  <span className="w-1 h-3 bg-[var(--rx-green)] rounded-full animate-bounce [animation-delay:0ms]" />
+                  <span className="w-1 h-5 bg-[var(--rx-green)] rounded-full animate-bounce [animation-delay:150ms]" />
+                  <span className="w-1 h-4 bg-[var(--rx-green)] rounded-full animate-bounce [animation-delay:300ms]" />
                 </div>
               </div>
             )}
 
-            {/* Deliberation Transcript */}
+            {/* Conversation */}
             {displayedMessages.length === 0 && !currentSpeaker ? (
-              <div className="text-center py-12 px-4 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500 mx-auto">
+              <div className="text-center py-10 px-4 space-y-3">
+                <div className="w-14 h-14 rounded-full bg-[var(--rx-soft)] flex items-center justify-center text-[var(--rx-muted)] mx-auto">
                   <Users className="w-6 h-6" />
                 </div>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white">Board Room is on Standby</h4>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
-                  Enter a project goal above or send a prompt to RuXt Leader in Chat to initiate team dialogue and decision making.
+                <h4 className="text-[17px] font-extrabold tracking-[-0.02em]">No meeting right now</h4>
+                <p className="text-[14px] text-[var(--rx-muted)] max-w-xs mx-auto leading-relaxed">
+                  Type a goal above and your specialists will talk it through together, then split up the work.
                 </p>
               </div>
             ) : (
               <div className="space-y-3">
-                {displayedMessages.map((msg, idx) => (
-                  <div 
-                    key={msg.id || idx}
-                    className={`p-3.5 rounded-2xl border transition-all ${
-                      msg.phase === 'decision'
-                        ? 'bg-gradient-to-br from-amber-50 via-white to-amber-50/50 dark:from-amber-950/40 dark:via-slate-900 dark:to-amber-950/20 border-amber-300 dark:border-amber-500/50 shadow-sm dark:shadow-lg dark:shadow-amber-500/10'
-                        : msg.agent_slug === 'ruxt'
-                          ? 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-800 shadow-xs'
-                          : 'bg-slate-50/60 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
+                {displayedMessages.map((msg, idx) => {
+                  const isDecision = msg.phase === 'decision';
+                  return (
+                    <div
+                      key={msg.id || idx}
+                      className={`p-4 rounded-3xl border ${
+                        isDecision
+                          ? 'bg-[var(--rx-card)] border-[var(--rx-green)] border-2'
+                          : 'bg-[var(--rx-card)] border-[var(--rx-line)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 mb-2.5">
                         <img
-                          src={getAgentAvatar ? getAgentAvatar(msg.agent_slug) : `/agent-avatars/${msg.agent_slug}.png`}
+                          src={avatarOf(msg.agent_slug)}
                           alt={msg.agent_name}
-                          className="w-5 h-5 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                          className="w-10 h-10 rounded-full object-cover bg-[var(--rx-soft)] shrink-0"
                           onError={(e) => { e.target.src = '/agent-avatars/ruxt.png'; }}
                         />
-                        <span className="font-bold text-xs text-slate-900 dark:text-white">
-                          {msg.agent_name}
-                        </span>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-                          ({msg.agent_role})
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[15px] font-bold leading-tight truncate">{msg.agent_name}</div>
+                          <div className="text-[12px] text-[var(--rx-muted)] leading-tight mt-0.5 truncate">{msg.agent_role}</div>
+                        </div>
+                        <div className="shrink-0">{getPhaseBadge(msg.phase)}</div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {getPhaseBadge(msg.phase)}
-                        <span className="text-[9px] text-slate-400 dark:text-slate-500 font-mono">{msg.time || ''}</span>
-                      </div>
-                    </div>
 
-                    <div className="text-xs text-slate-800 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {msg.message}
-                    </div>
-
-                    {msg.phase === 'decision' && (
-                      <div className="mt-3 pt-2.5 border-t border-amber-500/20 flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                          Consensus Signed Off & Roadmap Dispatched
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('tasks')}
-                          className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5"
-                        >
-                          View Member Tasks ({boardroomTasks.length}) →
-                        </button>
+                      <div className="text-[14px] text-[var(--rx-ink)] leading-relaxed whitespace-pre-wrap select-text">
+                        {msg.message}
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      {isDecision && (
+                        <div className="mt-3.5 pt-3 border-t border-[var(--rx-line)] flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[13px] font-bold flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4 text-[var(--rx-green)]" />
+                            The team agreed on a plan
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('tasks')}
+                            className="text-[13px] font-bold text-[var(--rx-green)] hover:underline flex items-center gap-0.5 cursor-pointer"
+                          >
+                            See who does what ({boardroomTasks.length})
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
                 <div ref={transcriptEndRef} />
               </div>
             )}
           </>
         ) : (
-          /* Tasks breakdown per member */
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Decomposed Squad Roadmap:
-              </span>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-bold">The plan, step by step</span>
               <button
                 onClick={onViewKanban}
-                className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline font-semibold flex items-center gap-1"
+                className="text-[13px] text-[var(--rx-green)] hover:underline font-bold flex items-center gap-1 cursor-pointer"
               >
-                Open Full Kanban <ExternalLink className="w-2.5 h-2.5" />
+                Open My projects <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {boardroomTasks.length === 0 ? (
-              <p className="text-xs text-slate-400 dark:text-slate-500 py-6 text-center">No tasks generated yet. Convene the board first.</p>
+              <p className="text-[14px] text-[var(--rx-muted)] py-8 text-center">Nothing planned yet. Start a team meeting first.</p>
             ) : (
-              boardroomTasks.map((t, idx) => (
-                <div
-                  key={t.id || idx}
-                  className={`p-3 rounded-2xl border text-xs transition ${
-                    t.status === 'done'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/30 text-slate-700 dark:text-slate-300'
-                      : t.status === 'in_progress'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-500/50 text-slate-900 dark:text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between font-semibold mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[9px] font-mono text-slate-600 dark:text-slate-400">
-                        {idx + 1}
+              boardroomTasks.map((t, idx) => {
+                const done = t.status === 'done';
+                const working = t.status === 'in_progress';
+                return (
+                  <div
+                    key={t.id || idx}
+                    className={`p-4 rounded-3xl border bg-[var(--rx-card)] ${
+                      working ? 'border-[var(--rx-green)] border-2' : 'border-[var(--rx-line)]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0 ${
+                          done ? 'bg-[var(--rx-green)] text-white' : 'bg-[var(--rx-soft)] text-[var(--rx-ink)]'
+                        }`}
+                      >
+                        {done ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
                       </span>
-                      <span className={t.status === 'done' ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'}>
-                        {t.title}
+                      <div className="min-w-0 flex-1">
+                        <div className={`text-[15px] font-bold leading-snug ${done ? 'line-through text-[var(--rx-muted)]' : ''}`}>
+                          {t.title}
+                        </div>
+                        {t.description && (
+                          <p className="text-[13px] text-[var(--rx-muted)] mt-1 line-clamp-2 leading-relaxed">{t.description}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[13px] text-[var(--rx-muted)]">
+                        Who: <strong className="text-[var(--rx-ink)] font-bold">{t.agent_id}</strong>
+                        {t.priority ? <span> · {priorityLabel(t.priority)}</span> : null}
                       </span>
-                    </span>
-                    <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase ${
-                      t.status === 'done' 
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' 
-                        : t.status === 'in_progress'
-                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 animate-pulse'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
-                    }`}>
-                      {t.status.replace('_', ' ')}
-                    </span>
+                      <span
+                        className={`${chip} ${
+                          done
+                            ? 'bg-[var(--rx-green)] text-white'
+                            : working
+                              ? 'bg-[var(--rx-soft)] text-[var(--rx-green)]'
+                              : 'bg-[var(--rx-soft)] text-[var(--rx-muted)]'
+                        }`}
+                      >
+                        {statusLabel(t.status)}
+                      </span>
+                    </div>
                   </div>
-
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-                    {t.description}
-                  </p>
-
-                  <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[10px]">
-                    <span className="text-slate-400 dark:text-slate-500">
-                      Assigned: <strong className="text-slate-700 dark:text-slate-300">{t.agent_id}</strong>
-                    </span>
-                    <span className="font-mono text-amber-600 dark:text-amber-400 font-bold uppercase">
-                      {t.priority}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
       </div>
 
-      {/* Bottom Sticky Action Bar */}
+      {/* Action bar */}
       {boardroomTasks.length > 0 && (
-        <div className="p-3 bg-white/90 dark:bg-slate-900/90 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
+        <div className="px-5 py-4 bg-[var(--rx-card)] border-t border-[var(--rx-line)] flex items-center gap-2.5 shrink-0">
           <button
             onClick={onExecuteNext}
             disabled={isExecuting || completedCount === boardroomTasks.length}
-            className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20 transition"
+            className="flex-1 min-h-[48px] px-4 rounded-full bg-[var(--rx-green)] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-[14px] flex items-center justify-center gap-2 transition cursor-pointer"
           >
-            {isExecuting ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current" />
-            )}
-            <span>Execute Next Step</span>
+            {isExecuting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+            <span>Do the next step</span>
           </button>
 
           <button
             onClick={onExecuteAll}
             disabled={isExecuting || completedCount === boardroomTasks.length}
-            className="py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md transition shrink-0"
-            title="Auto-execute all pipeline steps to 100% completion"
+            className="min-h-[48px] px-4 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-ink)] hover:border-[var(--rx-green)] disabled:opacity-40 disabled:cursor-not-allowed font-bold text-[14px] flex items-center gap-2 transition shrink-0 cursor-pointer"
+            title="Let the team finish every step"
           >
-            <FastForward className="w-3.5 h-3.5 fill-current" />
-            <span>Auto-Run All</span>
+            <FastForward className="w-4 h-4 fill-current" />
+            <span>Do everything</span>
           </button>
 
           <button
             onClick={onViewKanban}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition"
-            title="Switch to full Kanban Board"
+            className="w-12 h-12 rounded-full border border-[var(--rx-line)] bg-[var(--rx-card)] text-[var(--rx-muted)] hover:text-[var(--rx-ink)] hover:border-[var(--rx-green)] flex items-center justify-center transition shrink-0 cursor-pointer"
+            title="See it in My projects"
+            aria-label="See it in My projects"
           >
-            <Layers className="w-4 h-4" />
+            <Layers className="w-5 h-5" />
           </button>
         </div>
       )}

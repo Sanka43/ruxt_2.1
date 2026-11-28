@@ -619,12 +619,12 @@ export default function AgentsSection({
       {/* ======================================================== */}
       {isRenameLeaderOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget && !isSavingLeader) setIsRenameLeaderOpen(false);
           }}
         >
-          <div className="bg-[#0c101c] border border-amber-500/40 rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden relative ring-1 ring-amber-500/20">
+          <div className="bg-[var(--rx-soft)] border border-amber-500/40 rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden relative ring-1 ring-amber-500/20">
             {/* Modal Header */}
             <div className="p-6 pb-4 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-amber-950/20 to-slate-900 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -886,12 +886,12 @@ export default function AgentsSection({
       {/* ======================================================== */}
       {isDetailsOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsDetailsOpen(false);
           }}
         >
-          <div className="bg-[#0b0f19] border border-slate-800 rounded-3xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden ring-1 ring-white/10">
+          <div className="bg-[var(--rx-soft)] border border-slate-800 rounded-3xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden ring-1 ring-white/10">
             {/* Modal Header */}
             <div className="p-6 border-b border-slate-800 flex items-start justify-between gap-4 bg-slate-900/40">
               <div className="flex items-center gap-4">
@@ -1187,12 +1187,12 @@ export default function AgentsSection({
       {/* ======================================================== */}
       {agentToDelete && (
         <div 
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
+          className="rx-force-dark fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleting) setAgentToDelete(null);
           }}
         >
-          <div className="bg-[#0b0f19] border border-rose-500/40 rounded-3xl shadow-2xl max-w-md w-full p-6 text-center space-y-4 ring-1 ring-rose-500/20">
+          <div className="bg-[var(--rx-soft)] border border-rose-500/40 rounded-3xl shadow-2xl max-w-md w-full p-6 text-center space-y-4 ring-1 ring-rose-500/20">
             <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6 text-rose-400" />
             </div>

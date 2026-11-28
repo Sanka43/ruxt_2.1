@@ -34,6 +34,21 @@
     .tag { color: #94a3b8; font-size: 11px; }
     textarea { width: 100%; min-height: 70px; resize: vertical; background: #0b1220; color: inherit; border: 1px solid #334155; border-radius: 8px; padding: 8px; font: inherit; }
     .hint { color: #94a3b8; font-size: 12px; margin: 6px 0 0; }
+    .build { border-color: #7c2d12; }
+    .banner { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 22px; }
+    .pulse { width: 9px; height: 9px; border-radius: 50%; background: #f97316; animation: pulse 1s infinite; flex: none; }
+    .pulse.idle { background: #22c55e; animation: none; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 #f9731688; } 100% { box-shadow: 0 0 0 10px #f9731600; } }
+    .bar { height: 4px; background: #1f2937; border-radius: 2px; margin: 8px 0; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ea580c, #f59e0b); transition: width .4s; }
+    .strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .thumb { flex: none; width: 112px; background: #0b1220; border: 1px solid #1f2937; border-radius: 8px; overflow: hidden; cursor: pointer; }
+    .thumb.on { border-color: #f97316; }
+    .thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
+    .thumb .t { padding: 4px 6px; font-size: 11px; line-height: 1.25; }
+    .thumb .t b { color: #fb923c; }
+    .thumb.fail { border-color: #7f1d1d; } .thumb.run { border-style: dashed; border-color: #f97316; }
+    .thumb .ph { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 11px; }
     .msg { margin-top: 8px; font-size: 12px; } .msg.err { color: #f87171; } .msg.ok { color: #4ade80; }
   </style>
 </head>
@@ -48,8 +63,16 @@
 
   <div class="grid">
     <div>
+      <div class="card build" id="buildCard" hidden>
+        <h2>Live build</h2>
+        <div class="banner"><span class="pulse idle" id="pulse"></span><span id="bannerText">Waiting for Omer to start building</span></div>
+        <div class="bar"><i id="barFill" style="width:0%"></i></div>
+        <div class="strip" id="strip"></div>
+        <div class="tag" id="stepNote" style="margin-top:6px"></div>
+      </div>
+
       <div class="card">
-        <h2>Viewport</h2>
+        <h2>Viewport <span id="viewLabel" class="tag"></span></h2>
         <div class="view" id="view"><span>No live Blender session.<br>Press "Open Blender".</span></div>
         <div class="row">
           <button id="shot" disabled>Refresh view</button>
@@ -167,6 +190,57 @@
     $("shot").onclick = refreshShot;
     $("send").onclick = sendPrompt;
     $("auto").onchange = (e) => { clearInterval(timer); if (e.target.checked) timer = setInterval(() => { refreshStatus(); refreshShot(); }, 5000); };
+
+    // ---- live build timeline: polls the add-on's step log; the viewport follows the newest snapshot ----
+    let lastN = 0, lastCurrent = null, pinned = null, stepsBusy = false;
+    function showSnapshot(n, label) {
+      $("view").innerHTML = '<img alt="Step ' + n + '">';
+      $("view").firstChild.src = "/api/blender-live/steps/" + n + "/image?t=" + Date.now();
+      $("viewLabel").textContent = label || "";
+    }
+    async function pollSteps() {
+      if (stepsBusy) return; stepsBusy = true;
+      try {
+        const r = await (await fetch("/api/blender-live/steps", { cache: "no-store" })).json();
+        const steps = r.steps || [], cur = r.current;
+        const card = $("buildCard");
+        card.hidden = !(r.connected && (steps.length || cur));
+        if (card.hidden) return;
+        const doneCount = steps.length;
+        const running = !!cur;
+        $("pulse").className = "pulse" + (running ? "" : " idle");
+        $("bannerText").textContent = running
+          ? "Step " + cur.n + ": " + cur.title + " ..."
+          : (doneCount ? "Step " + steps[doneCount - 1].n + " done: " + steps[doneCount - 1].title : "Waiting for Omer to start building");
+        $("barFill").style.width = running ? Math.min(95, 100 * doneCount / (doneCount + 1.5)) + "%" : (doneCount ? "100%" : "0%");
+        const strip = $("strip"), wasEnd = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 4;
+        strip.innerHTML = steps.map((st) =>
+          '<div class="thumb ' + (st.ok ? "" : "fail") + (pinned === st.n ? " on" : "") + '" data-n="' + st.n + '" data-t="' + esc(st.title) + '">' +
+          (st.image ? '<img loading="lazy" src="/api/blender-live/steps/' + st.n + '/image">' : '<div class="ph">' + (st.ok ? "no snapshot" : "failed") + "</div>") +
+          '<div class="t"><b>' + st.n + '.</b> ' + esc(st.title) + (st.created_count ? ' <span class="tag">+' + st.created_count + "</span>" : "") + "</div></div>").join("") +
+          (running ? '<div class="thumb run"><div class="ph">building...</div><div class="t"><b>' + cur.n + '.</b> ' + esc(cur.title) + "</div></div>" : "");
+        if (wasEnd) strip.scrollLeft = strip.scrollWidth;
+        const newest = steps[doneCount - 1];
+        $("stepNote").textContent = newest && newest.created && newest.created.length ? "Just added: " + newest.created.slice(0, 6).join(", ") + (newest.created.length > 6 ? "..." : "") : "";
+        if (newest && newest.n !== lastN) {
+          lastN = newest.n;
+          if (pinned === null && newest.image) showSnapshot(newest.n, "step " + newest.n + ": " + newest.title);
+          refreshStatus();
+        }
+        if (doneCount === 0 && lastN) { lastN = 0; pinned = null; }
+        if ((cur && cur.n) !== (lastCurrent && lastCurrent.n)) refreshStatus();
+        lastCurrent = cur;
+      } catch (_) { /* server restarting; try again on the next tick */ } finally { stepsBusy = false; }
+    }
+    $("strip").addEventListener("click", (e) => {
+      const t = e.target.closest(".thumb[data-n]"); if (!t) return;
+      const n = Number(t.dataset.n);
+      pinned = pinned === n ? null : n;  // click again to follow the live build again
+      if (pinned !== null) showSnapshot(n, "step " + n + ": " + t.dataset.t + " (click it again to follow live)");
+      else { lastN = 0; }
+      pollSteps();
+    });
+    setInterval(pollSteps, 1200);
     refreshStatus().then(() => connected && refreshShot());
     setInterval(refreshStatus, 6000);
   })();

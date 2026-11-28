@@ -19,6 +19,8 @@ const SCENE = {
   frame: { start: 1, end: 250, current: 1, fps: 24 }, render: { engine: 'CYCLES', resolution: [1920, 1080] }
 };
 
+const STEPS = { steps: [{ n: 1, title: 'Body', ok: true, created: ['Body'], created_count: 1, image: 'step-001.png' }], current: { n: 2, title: 'Head', running_ms: 300 } };
+
 function startFakeBlender() {
   const server = net.createServer((sock) => {
     let buf = '';
@@ -31,6 +33,7 @@ function startFakeBlender() {
         let reply;
         if (req.token !== TOKEN) reply = { id: req.id, ok: false, error: 'unauthorized' };
         else if (req.cmd === 'scene_info') reply = { id: req.id, ok: true, result: SCENE };
+        else if (req.cmd === 'steps') reply = { id: req.id, ok: true, result: STEPS };
         else if (req.cmd === 'screenshot') {
           fs.writeFileSync(req.args.path, Buffer.from('89504e470d0a1a0a', 'hex'));
           reply = { id: req.id, ok: true, result: { path: req.args.path, method: 'viewport' } };
@@ -108,6 +111,39 @@ test('GET /screenshot returns the PNG from the bridge; GET /status works without
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'image/png');
     assert.deepEqual([...new Uint8Array(await res.arrayBuffer())].slice(0, 4), [0x89, 0x50, 0x4e, 0x47]);
+  } finally {
+    await new Promise((r) => web.close(r));
+    await new Promise((r) => blender.close(r));
+  }
+});
+
+test('build timeline: /steps relays the step log, /steps/:n/image serves only step snapshots', async () => {
+  const express = (await import('express')).default;
+  const router = (await import('../../routes/blenderLive.js')).default;
+  const app = express();
+  app.use('/api/blender-live', router);
+  const web = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${web.address().port}/api/blender-live`;
+  const blender = await startFakeBlender();
+  const stepDir = path.join(path.dirname(bridgeFile), 'blender-ui', 'steps');
+  try {
+    fs.rmSync(bridgeFile, { force: true });
+    const off = await (await fetch(`${base}/steps`)).json();
+    assert.equal(off.connected, false);
+    assert.deepEqual(off.steps, []);
+
+    writeBridge(blender.address().port);
+    const on = await (await fetch(`${base}/steps`)).json();
+    assert.equal(on.connected, true);
+    assert.equal(on.steps[0].title, 'Body');
+    assert.equal(on.current.title, 'Head');
+
+    fs.mkdirSync(stepDir, { recursive: true });
+    fs.writeFileSync(path.join(stepDir, 'step-001.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    assert.equal((await fetch(`${base}/steps/1/image`)).status, 200);
+    assert.equal((await fetch(`${base}/steps/2/image`)).status, 404);
+    for (const bad of ['abc', '1.5', '12345']) assert.equal((await fetch(`${base}/steps/${bad}/image`)).status, 400, bad);
+    assert.notEqual((await fetch(`${base}/steps/${encodeURIComponent('../../x')}/image`)).status, 200); // no route / not a number: never a file
   } finally {
     await new Promise((r) => web.close(r));
     await new Promise((r) => blender.close(r));

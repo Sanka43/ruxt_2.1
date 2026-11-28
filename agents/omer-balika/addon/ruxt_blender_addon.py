@@ -35,6 +35,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -48,7 +49,13 @@ DEFAULT_PORT = 9876
 PORT_TRIES = 10
 MAX_LINE = 4 * 1024 * 1024
 COMMAND_TIMEOUT = 600  # seconds the socket thread waits for the main thread
-BRIDGE_FILE = Path.home() / ".ruxt" / "blender_bridge.json"
+BRIDGE_FILE = Path(os.environ.get("RUXT_BRIDGE_FILE") or (Path.home() / ".ruxt" / "blender_bridge.json"))
+
+STEP_DIR = BRIDGE_FILE.parent / "blender-ui" / "steps"
+MAX_STEPS = 200
+_steps = []      # finished build steps, oldest first (plain dicts, read from the socket thread)
+_current = {}    # the step that is running right now (empty when idle)
+_step_lock = threading.Lock()
 
 _state = {"server": None, "thread": None, "token": None, "port": None, "stop": False}
 _jobs = queue.Queue()
@@ -234,7 +241,7 @@ def cmd_screenshot(a):
     return {"path": str(out), "method": "opengl_render"}
 
 
-def cmd_execute_code(a):
+def _exec_script(a):
     code = a.get("code")
     if not isinstance(code, str) or not code.strip():
         raise ValueError("code must be a non-empty string")
@@ -255,6 +262,111 @@ def cmd_execute_code(a):
         tb = traceback.format_exc(limit=6)
         return {"executed": False, "error": f"{type(exc).__name__}: {exc}", "traceback": tb[-3000:], "output": buf.getvalue()[-6000:]}
     return {"executed": True, "output": buf.getvalue()[-6000:], **_blend_info()}
+
+
+# ---- "watch it being built": per-step status bar text, highlight of what was added, framing, snapshot ----
+
+def _set_status(text):
+    try:
+        bpy.context.workspace.status_text_set(text)
+    except Exception:
+        pass
+
+
+def _redraw_viewports():
+    try:
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                area.tag_redraw()
+    except Exception:
+        pass
+
+
+def _highlight_and_frame(created, frame_scene):
+    """Select what the step just added (orange outline) and keep the whole model in view."""
+    try:
+        objs = [bpy.data.objects[n] for n in created if n in bpy.data.objects]
+        view_layer = bpy.context.view_layer
+        if frame_scene:
+            found = _find_view3d()
+            body = [o for o in bpy.context.scene.objects if o.type not in ("CAMERA", "LIGHT", "EMPTY") and o.visible_get()]
+            if found and body:
+                for o in bpy.context.scene.objects:
+                    o.select_set(o in body)
+                prefs = bpy.context.preferences.view
+                old_smooth = prefs.smooth_view
+                prefs.smooth_view = 0  # jump, so the snapshot taken right after already shows the final framing
+                win, area, region = found
+                try:
+                    with bpy.context.temp_override(window=win, area=area, region=region):
+                        bpy.ops.view3d.view_selected(use_all_regions=False)
+                finally:
+                    prefs.smooth_view = old_smooth
+        for o in bpy.context.scene.objects:
+            o.select_set(False)
+        for o in objs:
+            if o.visible_get():
+                o.select_set(True)
+        if objs:
+            view_layer.objects.active = objs[0]
+    except Exception:
+        pass  # a presentation nicety must never fail the user's script
+
+
+def cmd_execute_code(a):
+    """Run a script. With `step` (a short title) the run is shown as one build step the user can watch."""
+    step = str(a.get("step") or "").strip()[:80]
+    if a.get("new_build"):
+        with _step_lock:
+            _steps.clear()
+        if STEP_DIR.is_dir():
+            for f in STEP_DIR.glob("step-*.png"):
+                with contextlib.suppress(OSError):
+                    f.unlink()
+    with _step_lock:
+        n = (_steps[-1]["n"] + 1) if _steps else 1
+    before = {o.name for o in bpy.data.objects}
+    t0 = time.time()
+    if step:
+        _current.clear()
+        _current.update(n=n, title=step, started=t0)
+        _set_status(f"RuXt  |  Step {n}: {step} ...")
+        _redraw_viewports()
+    result = _exec_script(a)
+    if not step:
+        return result
+    created = sorted(o.name for o in bpy.data.objects if o.name not in before)
+    ok = bool(result.get("executed"))
+    image = None
+    if ok:
+        _highlight_and_frame(created, a.get("frame", True))
+        _redraw_viewports()
+        if a.get("snapshot", True):
+            try:
+                STEP_DIR.mkdir(parents=True, exist_ok=True)
+                image = f"step-{n:03d}.png"
+                cmd_screenshot({"path": str(STEP_DIR / image)})
+            except Exception:
+                image = None
+    record = {"n": n, "title": step, "ok": ok, "created": created[:40], "created_count": len(created),
+              "ms": int((time.time() - t0) * 1000), "image": image, "at": time.time()}
+    if not ok:
+        record["error"] = result.get("error")
+    with _step_lock:
+        _steps.append(record)
+        del _steps[:-MAX_STEPS]
+    _current.clear()
+    _set_status(f"RuXt  |  Step {n} done: {step}" if ok else f"RuXt  |  Step {n} failed: {step}")
+    return {**result, "step": n, "created": created[:40], "snapshot": image}
+
+
+def steps_snapshot():
+    """Plain data for the UI; safe to call from the socket thread while a script runs on the main thread."""
+    with _step_lock:
+        done = list(_steps)
+    cur = dict(_current)
+    return {"steps": done, "current": ({"n": cur["n"], "title": cur["title"],
+                                         "running_ms": int((time.time() - cur["started"]) * 1000)} if cur else None)}
 
 
 def cmd_render(a):
@@ -383,6 +495,8 @@ def _handle_line(raw):
     reply = {"id": msg.get("id")}
     if not secrets.compare_digest(str(msg.get("token", "")), _state["token"] or "!"):
         return {**reply, "ok": False, "error": "unauthorized"}
+    if msg.get("cmd") == "steps":  # no bpy involved: answer at once even while a script is running
+        return {**reply, "ok": True, "result": steps_snapshot()}
     job = {"cmd": msg.get("cmd"), "args": msg.get("args") or {}, "done": threading.Event(), "result": None}
     _jobs.put(job)
     if not job["done"].wait(COMMAND_TIMEOUT):
@@ -518,6 +632,18 @@ if bpy is not None:
             bpy.utils.unregister_class(c)
 
 
+def _fresh_start():
+    """Launched by the agent for a new design: replace the startup scene (and the splash screen that covers
+    the viewport) with an empty one. Reloading the startup file closes every popup; it keeps user preferences."""
+    try:
+        bpy.ops.wm.read_homefile(use_empty=True)
+    except Exception as exc:
+        print(f"[RuXt] could not reset the startup scene: {exc}")
+    return None
+
+
 if __name__ == "__main__" and bpy is not None:  # blender --python ruxt_blender_addon.py
     register()
     start()
+    if "--ruxt-fresh" in sys.argv:
+        bpy.app.timers.register(_fresh_start, first_interval=1.5, persistent=True)

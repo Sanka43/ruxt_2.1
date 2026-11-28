@@ -98,6 +98,8 @@ def register(server, workspace, blend_file, require_blender, png_name_re, pid_sc
         if args.get("file"):
             cmd.append(str(blend_file(args.get("project_id"), args.get("file"))))
         cmd += ["--python", str(ADDON)]
+        if not args.get("file"):
+            cmd += ["--", "--ruxt-fresh"]  # new design: start from an empty scene instead of the splash + default cube
         bridge_file().unlink(missing_ok=True)  # a stale file from a crashed session must not be trusted
         flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
         subprocess.Popen(cmd, creationflags=flags, stdin=subprocess.DEVNULL,
@@ -135,10 +137,16 @@ def register(server, workspace, blend_file, require_blender, png_name_re, pid_sc
 
     @server.tool(
         "live_run_script",
-        "Run Blender Python (bpy) in the LIVE session. Changes appear in the user's window immediately and can be undone with Ctrl+Z. "
-        "The script may only write inside the project folder and cannot start programs or use the network. "
-        "Prefer several small scripts over one huge one, and check the result with live_screenshot.",
-        {"project_id": pid_schema, "script": {"type": "string", "description": "Blender Python source"},
+        "Run Blender Python (bpy) in the LIVE session as ONE visible build step. The user watches the model grow: the Blender status bar "
+        "shows the step title, the objects this step created get highlighted, the view keeps the whole model in frame, and a snapshot "
+        "appears in the RuXt build timeline. Build in many small steps (one body part or one concern per call, e.g. 'Body', 'Head', "
+        "'Beak', 'Wings'), each with a short human `step` title, and say one line in chat before each step. Changes can be undone with "
+        "Ctrl+Z. Scripts may only write inside the project folder and cannot start programs or use the network.",
+        {"project_id": pid_schema, "script": {"type": "string", "description": "Blender Python source for this step only"},
+         "step": {"type": "string", "description": "Short title shown to the user, max 80 chars, e.g. 'Beak'"},
+         "new_build": {"type": "boolean", "description": "true on the FIRST step of a new design: clears the previous build timeline"},
+         "frame": {"type": "boolean", "description": "Keep the whole model in view after the step (default true)"},
+         "snapshot": {"type": "boolean", "description": "Save a timeline snapshot after the step (default true)"},
          "timeout_s": {"type": "integer", "description": "5-600, default 120"}},
         ["project_id", "script"],
     )
@@ -150,11 +158,17 @@ def register(server, workspace, blend_file, require_blender, png_name_re, pid_sc
         if len(script.encode("utf-8")) > MAX_SCRIPT_BYTES:
             raise ToolError(f"script is larger than {MAX_SCRIPT_BYTES} bytes; split it into stages.")
         timeout = bounded_int(args.get("timeout_s"), 120, 5, 600, "timeout_s")
+        step = args.get("step")
+        if step is not None and not isinstance(step, str):
+            raise ToolError("step must be a short text title.")
         runs = pdir / "_runs"
         runs.mkdir(exist_ok=True)
         log = runs / f"live-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.py"
         log.write_text(script, encoding="utf-8")  # audit trail of what ran in the live session
-        result = bridge_call("execute_code", {"code": script, "allowed_dirs": [str(pdir)]}, timeout=timeout)
+        payload = {"code": script, "allowed_dirs": [str(pdir)], "step": (step or "").strip()[:80],
+                   "new_build": bool(args.get("new_build")), "frame": args.get("frame", True) is not False,
+                   "snapshot": args.get("snapshot", True) is not False}
+        result = bridge_call("execute_code", payload, timeout=timeout)
         out = {"ok": result.get("executed", False), "script_log": workspace.rel(log), **result}
         if not out["ok"]:
             out["error"] = result.get("error", "The script failed.")

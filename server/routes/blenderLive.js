@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
-import { bridgeCall, liveStatus } from '../services/blenderBridge.js';
+import { bridgeCall, bridgeFilePath, liveStatus } from '../services/blenderBridge.js';
 
 // UI support for the Blender expert agent's live panel (agents/omer-balika/ui). Status and viewport
 // screenshots are read-only; starting Blender goes through the agent's own governed tool call.
 const router = Router();
 const AGENT_SLUG = 'omer-balika';
-const UI_DIR = path.join(os.homedir(), '.ruxt', 'blender-ui');
+const UI_DIR = path.join(path.dirname(bridgeFilePath()), 'blender-ui');
+const STEP_DIR = path.join(UI_DIR, 'steps');
 let screenshotBusy = false;
 let starting = null;
 
@@ -36,6 +36,26 @@ router.get('/screenshot', async (_req, res) => {
   } finally {
     screenshotBusy = false;
   }
+});
+
+// The live build timeline: finished steps (title, what was created, snapshot) plus the step running right now.
+// Answered by the add-on's socket thread, so it stays responsive while a script is executing.
+router.get('/steps', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ success: true, connected: true, ...(await bridgeCall('steps', {}, { timeoutMs: 4000 })) });
+  } catch (err) {
+    res.json({ success: true, connected: false, steps: [], current: null, reason: err.code === 'NO_BRIDGE' ? 'not_running' : err.message });
+  }
+});
+
+// Snapshot taken after a step. Only files the add-on wrote as step-NNN.png in its own folder are ever served.
+router.get('/steps/:n/image', (req, res) => {
+  if (!/^\d{1,4}$/.test(req.params.n)) return res.status(400).json({ success: false, error: 'bad step number' });
+  const file = path.join(STEP_DIR, `step-${String(req.params.n).padStart(3, '0')}.png`);
+  if (!fs.existsSync(file)) return res.status(404).json({ success: false, error: 'no snapshot for that step' });
+  res.set('Cache-Control', 'no-store');
+  res.type('png').send(fs.readFileSync(file));
 });
 
 // Open Blender with the bridge (same tool the agent uses, so approval policy, audit log and the app lock apply).

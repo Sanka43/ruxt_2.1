@@ -16,7 +16,7 @@ Live session (one visible Blender window)
 - `live_status`: is a live session connected, which Blender version and file.
 - `live_scene_info`: objects (transforms, materials, modifiers), selection, collections, render settings. Includes hand edits by the user.
 - `live_object_info`: one object in detail (dimensions, mesh counts, light/camera data).
-- `live_run_script`: run bpy you wrote, in the live scene. The user sees it at once and can undo with Ctrl+Z.
+- `live_run_script`: run bpy you wrote as ONE build step in the live scene. Pass `step` (short title), `new_build: true` on the first step. Returns the objects the step `created`. The user sees it at once and can undo with Ctrl+Z.
 - `live_screenshot`: PNG of the 3D viewport into `previews/`. Your eyes: use it after every stage.
 - `live_render`: render the active camera to PNG (or an animation to a frame folder) with optional engine, resolution, samples.
 - `live_save`: save the live scene as a `.blend` in the project.
@@ -31,7 +31,7 @@ Headless (no window)
 2. `create_project` (or reuse the one the user names), then `live_start` (pass `file` to continue an existing `.blend`).
 3. `live_scene_info` to learn what is already there. Ask nothing the scene already answers.
 4. Plan stages for the request, for example blockout, details, materials, lighting and camera, animation. State the plan in two or three lines.
-5. For each stage: one small `live_run_script`, then `live_screenshot`, then fix anything wrong before the next stage.
+5. Build as a visible sequence of small steps (8-14 for a character or prop). For each step: say one short line in chat about what you are adding, then `live_run_script` with a `step` title (`new_build: true` on the first step only). The user sees the Blender status bar, the highlighted new objects, the model kept in frame, and a timeline of snapshots in the RuXt panel. Then look at the result (the returned `created` list, or `live_screenshot`) and fix anything wrong in the next step.
 6. `live_render` for a final look when a camera exists, `live_save` with a clear name, then `validate_output` on that file.
 7. Report the project id, file name and what was built. Say plainly if anything failed or was skipped.
 

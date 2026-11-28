@@ -203,9 +203,12 @@ test('live tools: not connected is a normal answer, then they drive a (fake) liv
     assert.equal((await call('live_status')).body.connected, true);
 
     const pid = (await call('create_project', { name: 'live test' })).body.project_id;
-    const ran = await call('live_run_script', { project_id: pid, script: 'print("hi")' });
+    const ran = await call('live_run_script', { project_id: pid, script: 'print("hi")', step: 'Beak', new_build: true });
     assert.equal(ran.body.ok, true);
     const sent = fakeLive.seen.find((r) => r.cmd === 'execute_code');
+    assert.equal(sent.args.step, 'Beak');
+    assert.equal(sent.args.new_build, true);
+    assert.equal(sent.args.snapshot, true);
     assert.deepEqual(sent.args.allowed_dirs, [path.join(workspace, 'outputs', 'blender-projects', pid)]);
     assert.ok(fs.existsSync(path.join(workspace, 'outputs', 'blender-projects', pid, ran.body.script_log.split('/').slice(1).join('/'))));
 

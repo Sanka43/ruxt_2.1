@@ -33,28 +33,73 @@ workspace = Workspace("blender")
 
 # ---------------------------------------------------------------- Blender specifics
 
+def is_store_launcher(path):
+    """Microsoft Store Blender: Windows lets other programs start only its launcher alias, never the real
+    blender.exe inside WindowsApps (Access is denied), and the launcher gives no console output."""
+    p = str(path).lower().replace("/", "\\")
+    return "\\windowsapps\\" in p or Path(p).name.startswith("blender-launcher")
+
+
 def find_blender():
-    """Blender executable on this PC, or None. Same order as the manifest's app.detect."""
+    """A Blender executable this server can run headless (stdout readable), or None."""
     env = os.environ.get("BLENDER_BIN")
-    if env and Path(env).is_file():
+    if env and Path(env).is_file() and not is_store_launcher(env):
         return env
-    for root_var, sub in (("ProgramFiles", "Blender Foundation"), ("LOCALAPPDATA", "Programs/Blender Foundation")):
+    roots = [("ProgramFiles", "Blender Foundation"), ("ProgramW6432", "Blender Foundation"),
+             ("LOCALAPPDATA", "Programs/Blender Foundation"), ("ProgramFiles(x86)", "Steam/steamapps/common")]
+    for root_var, sub in roots:
         root = os.environ.get(root_var)
         if not root:
             continue
         base = Path(root) / sub
         if base.is_dir():
-            for folder in sorted(base.iterdir(), reverse=True):
+            # Steam keeps Blender directly in common/Blender; installers use one folder per version
+            candidates = [base / "Blender"] + sorted(base.iterdir(), reverse=True)
+            for folder in candidates:
                 exe = folder / "blender.exe"
                 if exe.is_file():
                     return str(exe)
-    return shutil.which("blender") or shutil.which("blender.exe")
+    found = shutil.which("blender") or shutil.which("blender.exe")
+    return found if found and not is_store_launcher(found) else None
+
+
+def find_store_launcher():
+    """The Microsoft Store 'blender-launcher' alias (starts a visible Blender), or None."""
+    env = os.environ.get("BLENDER_BIN")
+    if env and Path(env).is_file() and is_store_launcher(env):
+        return env
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        alias = Path(local) / "Microsoft" / "WindowsApps" / "blender-launcher.exe"
+        if alias.is_file():
+            return str(alias)
+    found = shutil.which("blender-launcher")
+    return found if found and is_store_launcher(found) else None
+
+
+def find_gui_blender():
+    """Anything that can open a visible Blender window (a normal install, or the Store launcher)."""
+    return find_blender() or find_store_launcher()
 
 
 def require_blender():
     exe = find_blender()
+    if exe:
+        return exe
+    if find_store_launcher():
+        raise ToolError(
+            "This PC has the Microsoft Store version of Blender. Windows does not let other programs run it in the "
+            "background, so headless tools (run_script, scene_info, render_preview, validate_output) cannot use it. "
+            "Use the live_* tools instead (live_start opens a Blender window), or install Blender from blender.org "
+            "(the .msi or .zip) to enable headless mode."
+        )
+    raise ToolError("Blender was not found. Install it from blender.org or set BLENDER_BIN to blender.exe.")
+
+
+def require_gui_blender():
+    exe = find_gui_blender()
     if not exe:
-        raise ToolError("Blender was not found. Install it from blender.org or set BLENDER_BIN.")
+        raise ToolError("Blender was not found. Install it from blender.org or the Microsoft Store, or set BLENDER_BIN.")
     return exe
 
 
@@ -79,9 +124,10 @@ FILE = {"type": "string", "description": "A .blend file name inside the project,
 
 # ---------------------------------------------------------------- tools
 
-@server.tool("app_status", "Check whether Blender is installed on this PC, its version, and where projects are stored.")
+@server.tool("app_status", "Check whether Blender is installed on this PC, how it can be driven (live window and/or headless), its version, and where projects are stored.")
 def app_status(_args):
     exe = find_blender()
+    launcher = None if exe else find_store_launcher()
     version = None
     if exe:
         try:
@@ -89,7 +135,16 @@ def app_status(_args):
             version = (out.strip().splitlines() or [None])[0]
         except (OSError, subprocess.SubprocessError):
             pass
-    return {"installed": exe is not None, "bin": exe, "version": version, "projects_root": str(workspace.root)}
+    result = {
+        "installed": bool(exe or launcher), "bin": exe or launcher, "version": version,
+        "headless": exe is not None, "live": bool(exe or launcher),
+        "projects_root": str(workspace.root),
+    }
+    if launcher:
+        result["store_install"] = True
+        result["note"] = ("Microsoft Store Blender: use the live_* tools (call live_start). Headless tools are unavailable "
+                          "because Windows blocks background use of the Store build. The version shows in live_status once it is open.")
+    return result
 
 
 @server.tool("create_project", "Create a new project folder under outputs/blender-projects and return its project_id.",
@@ -249,6 +304,11 @@ def validate_output(args):
     looks_like_blend = head == b"BLENDER" or head[:2] == b"\x1f\x8b" or head[:4] == b"\x28\xb5\x2f\xfd"
     if size == 0 or not looks_like_blend:
         return {"ok": False, "valid": False, "message": f"{path.name} is not a Blender file.", "_soft": True}
+    if find_blender() is None:
+        # Store build: no headless loading possible. The live session already wrote this file, so the header check
+        # is what can be verified; say so instead of claiming the file was loaded.
+        return {"ok": True, "valid": True, "file": path.name, "bytes": size, "checked": "header_only",
+                "note": "File exists and has a valid Blender header. It was not re-loaded (headless Blender is unavailable on this PC)."}
     info = scene_info(args)
     if not info.get("ok"):
         return {"ok": False, "valid": False, "message": "Blender could not load the file.", "detail": info, "_soft": True}
@@ -259,13 +319,18 @@ def validate_output(args):
              {"project_id": PID, "file": FILE}, ["project_id", "file"])
 def open_in_blender(args):
     path = blend_file(args.get("project_id"), args.get("file"))
-    exe = require_blender()
+    exe = require_gui_blender()
     flags = 0
     if os.name == "nt":
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     subprocess.Popen([exe, "--disable-autoexec", str(path)], creationflags=flags,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"ok": True, "opened": path.name}
+
+
+import blender_live  # noqa: E402  (live-session tools; needs the server and helpers above)
+
+blender_live.register(server, workspace, blend_file, require_gui_blender, PNG_NAME_RE, PID, FILE)
 
 
 if __name__ == "__main__":

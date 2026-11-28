@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import net from 'net';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { McpProcessClient } from '../../services/mcpClientManager.js';
@@ -21,6 +22,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omer-test-'));
 const workspace = path.join(tmp, 'workspace');
 const launcher = path.join(tmp, process.platform === 'win32' ? 'blender.cmd' : 'blender');
 const fakePy = path.join(fakeDir, 'fake_blender.py');
+const bridgeFile = path.join(tmp, 'blender_bridge.json');
+const fakeLive = { seen: [] }; // commands the fake live Blender received
 if (process.platform === 'win32') fs.writeFileSync(launcher, `@python "${fakePy}" %*\r\n`);
 else { fs.writeFileSync(launcher, `#!/bin/sh\nexec python "${fakePy}" "$@"\n`); fs.chmodSync(launcher, 0o755); }
 
@@ -35,7 +38,7 @@ const call = async (name, args = {}) => {
 test.before(async () => {
   if (skip) return;
   client = new McpProcessClient('omer:blender', {
-    command: 'python', args: [serverPy, '--workspace', workspace], env: { BLENDER_BIN: launcher }
+    command: 'python', args: [serverPy, '--workspace', workspace], env: { BLENDER_BIN: launcher, RUXT_BRIDGE_FILE: bridgeFile }
   }, omerDir);
   await client.start();
 });
@@ -43,8 +46,9 @@ test.after(() => { client?.shutdown(); fs.rmSync(tmp, { recursive: true, force: 
 
 test('server lists all Omer tools', { skip }, () => {
   assert.deepEqual(client.tools.map((t) => t.name).sort(), [
-    'app_status', 'create_project', 'list_projects', 'open_in_blender',
-    'render_preview', 'run_script', 'scene_info', 'validate_output'
+    'app_status', 'create_project', 'list_projects', 'live_object_info', 'live_open', 'live_render',
+    'live_run_script', 'live_save', 'live_scene_info', 'live_screenshot', 'live_start', 'live_status',
+    'open_in_blender', 'render_preview', 'run_script', 'scene_info', 'validate_output'
   ]);
 });
 
@@ -170,4 +174,76 @@ test('script guard blocks outside writes, deletes, programs and network but allo
     assert.equal(r[bad], 'blocked', bad);
   }
   assert.equal(r.victim_intact, true);
+});
+
+test('live tools: not connected is a normal answer, then they drive a (fake) live Blender and keep paths inside the project', { skip }, async () => {
+  const off = await call('live_status');
+  assert.equal(off.isError, false);
+  assert.equal(off.body.connected, false);
+  assert.equal((await call('live_scene_info')).isError, true);
+
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      fakeLive.seen.push(req);
+      let result = { pong: true, blender_version: '4.2.0', file: null };
+      if (req.cmd === 'execute_code') result = { executed: true, output: 'ok\n' };
+      if (req.cmd === 'screenshot') { fs.writeFileSync(req.args.path, 'PNG'); result = { path: req.args.path, method: 'viewport' }; }
+      sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result, error: 'unauthorized' }) + '\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: server.address().port, token: 'tok' }));
+    assert.equal((await call('live_status')).body.connected, true);
+
+    const pid = (await call('create_project', { name: 'live test' })).body.project_id;
+    const ran = await call('live_run_script', { project_id: pid, script: 'print("hi")' });
+    assert.equal(ran.body.ok, true);
+    const sent = fakeLive.seen.find((r) => r.cmd === 'execute_code');
+    assert.deepEqual(sent.args.allowed_dirs, [path.join(workspace, 'outputs', 'blender-projects', pid)]);
+    assert.ok(fs.existsSync(path.join(workspace, 'outputs', 'blender-projects', pid, ran.body.script_log.split('/').slice(1).join('/'))));
+
+    const shot = await call('live_screenshot', { project_id: pid });
+    assert.equal(shot.body.ok, true);
+    assert.ok(shot.body.preview.endsWith('previews/live-view.png'));
+    for (const bad of ['../x.png', 'a/b.png', 'x.exe']) {
+      assert.equal((await call('live_screenshot', { project_id: pid, output_name: bad })).isError, true, bad);
+    }
+    assert.equal((await call('live_save', { project_id: pid, file: '../evil.blend' })).isError, true);
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(bridgeFile, { force: true });
+  }
+});
+
+test('Microsoft Store Blender: found as a live-only install, headless tools explain why instead of saying "not installed"', { skip }, async () => {
+  const local = path.join(tmp, 'localappdata');
+  fs.mkdirSync(path.join(local, 'Microsoft', 'WindowsApps'), { recursive: true });
+  fs.writeFileSync(path.join(local, 'Microsoft', 'WindowsApps', 'blender-launcher.exe'), '');
+  const store = new McpProcessClient('omer:store', {
+    command: 'python', args: [serverPy, '--workspace', path.join(tmp, 'ws2')],
+    env: { BLENDER_BIN: '', LOCALAPPDATA: local, ProgramFiles: path.join(tmp, 'none'), ProgramW6432: path.join(tmp, 'none'), 'ProgramFiles(x86)': path.join(tmp, 'none'), PATH: path.dirname(process.execPath) + path.delimiter + (process.env.PATH || '').split(path.delimiter).filter((d) => !fs.existsSync(path.join(d, 'blender.exe')) && !fs.existsSync(path.join(d, 'blender'))).join(path.delimiter) }
+  }, omerDir);
+  await store.start();
+  try {
+    const text = async (name, args = {}) => { const r = await store.callTool(name, args); return { isError: !!r.isError, text: r.content[0].text }; };
+    const status = JSON.parse((await text('app_status')).text);
+    assert.equal(status.installed, true);
+    assert.equal(status.headless, false);
+    assert.equal(status.live, true);
+    assert.equal(status.store_install, true);
+    const pid = JSON.parse((await text('create_project', { name: 'store' })).text).project_id;
+    const headless = await text('run_script', { project_id: pid, script: 'print(1)' });
+    assert.equal(headless.isError, true);
+    assert.match(headless.text, /Microsoft Store/);
+    assert.match(headless.text, /live_/);
+  } finally {
+    store.shutdown();
+  }
 });

@@ -312,5 +312,22 @@ export const CATALOG = [
     packageFile: 'lina-park-blender-desktop.ruxt',
     version: '2.1.0',
     featured: true
+  },
+  {
+    slug: 'omer-balika',
+    name: 'Omer Balika',
+    role: 'Blender 3D Expert',
+    headline: 'Designs and builds 3D scenes in your live Blender window, or headless in the background',
+    category: '3D & Creative Media',
+    experience: 'Blender Expert',
+    isLeader: false,
+    rating: 5.0,
+    reviews: 0,
+    avatar: '/agent-avatars/omer-balika.png',
+    bio: 'Blender expert that works on the Blender installed on your PC. In a live session he sees your scene (including your hand edits), runs bpy scripts, checks viewport screenshots, renders and saves verified .blend projects. Scripts are guarded: no programs, no network, writes only inside the project folder.',
+    skills: ['Blender Modeling', 'Live Scene Control', 'Procedural Materials', 'Lighting & Camera', 'Animation', 'Render & Verify'],
+    packageFile: 'omer-balika.ruxt',
+    version: '0.3.0',
+    featured: true
   }
 ];

@@ -2,22 +2,23 @@
   "format": "ruxt-agent-package/v3",
   "slug": "omer-balika",
   "name": "Omer Balika",
-  "role": "Blender 3D designer",
+  "role": "Blender 3D expert",
   "headline": "Designs and builds 3D scenes in Blender on your PC",
-  "description": "Omer Balika is a Blender designer agent. He drives the Blender installed on this PC through his own MCP server: inspects the scene, runs generated bpy scripts, renders previews and saves verified .blend projects.",
+  "description": "Omer Balika is a Blender designer agent. He drives the Blender installed on this PC through his own MCP server, either in a live visible Blender window or headless: inspects the scene, runs generated bpy scripts, checks viewport screenshots, renders previews and saves verified .blend projects.",
   "category": "3D & Creative Media",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "tags": ["blender", "3d", "modeling", "animation", "render"],
   "capabilities": [
     "Blender modeling",
     "Materials and lighting",
     "Animation",
     "Preview renders",
-    "Verified .blend output"
+    "Verified .blend output",
+    "Live Blender session control"
   ],
   "agent": {
     "name": "Omer Balika",
-    "role": "Blender 3D designer",
+    "role": "Blender 3D expert",
     "persona": "agent.md"
   },
   "app": {
@@ -29,7 +30,8 @@
     "blender": {
       "command": "python",
       "args": ["${agentDir}/mcp/blender_server.py", "--workspace", "${workspace}"],
-      "description": "Headless Blender bridge: projects, bpy scripts, scene info, preview renders, validation"
+      "timeoutMs": 1900000,
+      "description": "Blender bridge: headless projects, bpy scripts, scene info, preview renders, validation, plus a live visible Blender session (live_* tools)"
     }
   },
   "permissions": {
@@ -41,6 +43,15 @@
     "shell": false,
     "approval": {
       "run_script": "first-use",
+      "live_run_script": "first-use",
+      "live_start": "never",
+      "live_status": "never",
+      "live_scene_info": "never",
+      "live_object_info": "never",
+      "live_screenshot": "never",
+      "live_render": "never",
+      "live_save": "never",
+      "live_open": "never",
       "open_in_blender": "never",
       "render_preview": "never",
       "scene_info": "never",
@@ -49,6 +60,11 @@
       "list_projects": "never",
       "app_status": "never"
     }
+  },
+  "ui": {
+    "type": "custom",
+    "entry": "ui/index.html",
+    "title": "Blender live panel"
   },
   "adapters": {
     "skill": "skills/blender-design/SKILL.md"

@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'net';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-bridge-'));
+const bridgeFile = path.join(dir, 'blender_bridge.json');
+process.env.RUXT_BRIDGE_FILE = bridgeFile;
+
+const { bridgeCall, liveStatus, readBridgeInfo } = await import('../../services/blenderBridge.js');
+
+const TOKEN = 'secret-token';
+const SCENE = {
+  blender_version: '4.2.0', file: 'C:\\p\\scene.blend', is_dirty: true, scene: 'Scene', object_count: 2,
+  objects: [{ name: 'Cube', type: 'MESH', materials: [], modifiers: ['BEVEL'] }, { name: 'Cam', type: 'CAMERA' }],
+  selected: ['Cube'], active_object: 'Cube', materials: ['Mat'],
+  frame: { start: 1, end: 250, current: 1, fps: 24 }, render: { engine: 'CYCLES', resolution: [1920, 1080] }
+};
+
+function startFakeBlender() {
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const req = JSON.parse(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+        let reply;
+        if (req.token !== TOKEN) reply = { id: req.id, ok: false, error: 'unauthorized' };
+        else if (req.cmd === 'scene_info') reply = { id: req.id, ok: true, result: SCENE };
+        else if (req.cmd === 'screenshot') {
+          fs.writeFileSync(req.args.path, Buffer.from('89504e470d0a1a0a', 'hex'));
+          reply = { id: req.id, ok: true, result: { path: req.args.path, method: 'viewport' } };
+        } else reply = { id: req.id, ok: false, error: `Unknown command '${req.cmd}'` };
+        sock.write(JSON.stringify(reply) + '\n');
+      }
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const writeBridge = (port, extra = {}) =>
+  fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port, token: TOKEN, ...extra }));
+
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('without a bridge file everything reports "not running" instead of throwing', async () => {
+  fs.rmSync(bridgeFile, { force: true });
+  assert.equal(readBridgeInfo(), null);
+  await assert.rejects(() => bridgeCall('ping'), (e) => e.code === 'NO_BRIDGE');
+  assert.deepEqual(await liveStatus(), { connected: false, reason: 'not_running' });
+});
+
+test('a bridge file that points at a non-local host or has no token is ignored', () => {
+  fs.writeFileSync(bridgeFile, JSON.stringify({ host: '10.0.0.5', port: 9876, token: 'x' }));
+  assert.equal(readBridgeInfo(), null);
+  fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: 9876 }));
+  assert.equal(readBridgeInfo(), null);
+  fs.writeFileSync(bridgeFile, '{ not json');
+  assert.equal(readBridgeInfo(), null);
+});
+
+test('a stale bridge file (nothing listening) is reported as not running', async () => {
+  const probe = await startFakeBlender();
+  const { port } = probe.address();
+  await new Promise((r) => probe.close(r));
+  writeBridge(port);
+  assert.equal((await liveStatus()).connected, false);
+});
+
+test('liveStatus summarises the live scene and bridgeCall surfaces Blender errors', async () => {
+  const server = await startFakeBlender();
+  try {
+    writeBridge(server.address().port);
+    const s = await liveStatus();
+    assert.equal(s.connected, true);
+    assert.equal(s.blender_version, '4.2.0');
+    assert.equal(s.object_count, 2);
+    assert.deepEqual(s.selected, ['Cube']);
+    assert.deepEqual(s.objects[0], { name: 'Cube', type: 'MESH', materials: [], modifiers: ['BEVEL'] });
+    await assert.rejects(() => bridgeCall('nope'), /Unknown command/);
+    writeBridge(server.address().port, { token: 'wrong' });
+    await assert.rejects(() => bridgeCall('scene_info'), /unauthorized/);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('GET /screenshot returns the PNG from the bridge; GET /status works without Blender', async () => {
+  const express = (await import('express')).default;
+  const router = (await import('../../routes/blenderLive.js')).default;
+  const app = express();
+  app.use('/api/blender-live', router);
+  const web = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${web.address().port}/api/blender-live`;
+  const blender = await startFakeBlender();
+  try {
+    fs.rmSync(bridgeFile, { force: true });
+    assert.equal((await (await fetch(`${base}/status`)).json()).connected, false);
+    assert.equal((await fetch(`${base}/screenshot`)).status, 409);
+
+    writeBridge(blender.address().port);
+    assert.equal((await (await fetch(`${base}/status`)).json()).connected, true);
+    const res = await fetch(`${base}/screenshot`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())].slice(0, 4), [0x89, 0x50, 0x4e, 0x47]);
+  } finally {
+    await new Promise((r) => web.close(r));
+    await new Promise((r) => blender.close(r));
+  }
+});

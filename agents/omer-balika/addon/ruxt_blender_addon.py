@@ -1,0 +1,523 @@
+"""RuXt Blender Bridge: lets the RuXt Blender agent drive a LIVE Blender session.
+
+Runs inside Blender. It opens a TCP server on 127.0.0.1 only, protected by a random token, and executes
+a small set of commands on Blender's main thread (the only thread where bpy is safe).
+
+Two ways to start it:
+  * install as an add-on (Edit > Preferences > Add-ons > Install...), then use the "RuXt" tab in the 3D
+    view sidebar (N key) and press "Start bridge", or
+  * launch Blender with   blender --python ruxt_blender_addon.py   (the RuXt agent does this for you).
+
+Wire protocol: one JSON object per line.
+  request : {"id": 1, "token": "...", "cmd": "scene_info", "args": {...}}
+  response: {"id": 1, "ok": true, "result": {...}}   or   {"id": 1, "ok": false, "error": "..."}
+The port and token are written to  ~/.ruxt/blender_bridge.json  so the local MCP server can find them.
+"""
+
+bl_info = {
+    "name": "RuXt Blender Bridge",
+    "author": "RuXt",
+    "version": (1, 0, 0),
+    "blender": (3, 6, 0),
+    "location": "View3D > Sidebar > RuXt",
+    "description": "Local socket bridge so the RuXt Blender agent can control this Blender session",
+    "category": "Interface",
+}
+
+import atexit
+import contextlib
+import io
+import json
+import os
+import queue
+import secrets
+import socket
+import sys
+import tempfile
+import threading
+import traceback
+from pathlib import Path
+
+try:
+    import bpy
+except ImportError:  # imported outside Blender (tests); only the pure helpers are usable
+    bpy = None
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 9876
+PORT_TRIES = 10
+MAX_LINE = 4 * 1024 * 1024
+COMMAND_TIMEOUT = 600  # seconds the socket thread waits for the main thread
+BRIDGE_FILE = Path.home() / ".ruxt" / "blender_bridge.json"
+
+_state = {"server": None, "thread": None, "token": None, "port": None, "stop": False}
+_jobs = queue.Queue()
+
+# ---------------------------------------------------------------------------------------------
+# Script guard: only active while a user script runs (a process-wide guard would also block
+# Blender's own work). It stops generated code from starting programs, using the network, loading
+# native libraries, or modifying files outside the allowed folders. Guard rail, not a sandbox.
+# ---------------------------------------------------------------------------------------------
+
+_guard = threading.local()
+_guard_installed = False
+_WRITE_FLAGS = sum(getattr(os, n, 0) for n in ("O_WRONLY", "O_RDWR", "O_APPEND", "O_CREAT", "O_TRUNC"))
+_PROCESS_EVENTS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
+                   "os.startfile", "ctypes.dlopen", "ctypes.dlsym"}
+_NETWORK_EVENTS = {"socket.connect", "socket.bind", "socket.sendto", "socket.getaddrinfo",
+                   "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"}
+_MUTATING = {"os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "os.chmod": (0,), "os.truncate": (0,),
+             "os.rename": (0, 1), "os.symlink": (1,), "os.link": (1,), "shutil.rmtree": (0,),
+             "shutil.move": (0, 1), "shutil.copyfile": (1,), "shutil.copytree": (1,)}
+
+
+def _canon(p):
+    return os.path.normcase(os.path.realpath(p))
+
+
+def _inside(path, allowed):
+    if isinstance(path, (bytes, bytearray)):
+        path = os.fsdecode(path)
+    if not isinstance(path, (str, os.PathLike)):
+        return True  # file descriptors etc.
+    target = _canon(os.fspath(path))
+    for root in allowed:
+        try:
+            if os.path.commonpath([root, target]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _audit(event, args):
+    allowed = getattr(_guard, "allowed", None)
+    if allowed is None:
+        return  # no user script running on this thread
+    if event in _PROCESS_EVENTS:
+        raise PermissionError(f"RuXt guard blocked {event}: scripts may not start other programs")
+    if event in _NETWORK_EVENTS:
+        raise PermissionError(f"RuXt guard blocked {event}: scripts have no network permission")
+    if event == "open":
+        path, mode, flags = (tuple(args) + (None, None, None))[:3]
+        writing = (isinstance(mode, str) and any(c in mode for c in "wax+")) or \
+                  (isinstance(flags, int) and flags & _WRITE_FLAGS)
+        if writing and not _inside(path, allowed):
+            raise PermissionError(f"RuXt guard blocked writing outside the project folder ({path})")
+        return
+    for i in _MUTATING.get(event, ()):
+        if i < len(args) and not _inside(args[i], allowed):
+            raise PermissionError(f"RuXt guard blocked {event} outside the project folder ({args[i]})")
+
+
+def _ensure_guard():
+    global _guard_installed
+    if not _guard_installed:
+        sys.addaudithook(_audit)
+        _guard_installed = True
+
+
+@contextlib.contextmanager
+def guarded(allowed_dirs):
+    _ensure_guard()
+    _guard.allowed = [_canon(d) for d in allowed_dirs]
+    try:
+        yield
+    finally:
+        _guard.allowed = None
+
+
+# ---------------------------------------------------------------------------------------------
+# Commands (all run on Blender's main thread)
+# ---------------------------------------------------------------------------------------------
+
+def _vec(v):
+    return [round(float(x), 5) for x in v]
+
+
+def _blend_info():
+    return {
+        "blender_version": ".".join(str(x) for x in bpy.app.version),
+        "file": bpy.data.filepath or None,
+        "is_dirty": bool(bpy.data.is_dirty),
+    }
+
+
+def cmd_ping(_a):
+    return {"pong": True, **_blend_info()}
+
+
+def cmd_scene_info(a):
+    limit = max(1, min(int(a.get("max_objects", 200)), 1000))
+    scene = bpy.context.scene
+    objs = []
+    for ob in list(scene.objects)[:limit]:
+        objs.append({
+            "name": ob.name, "type": ob.type, "location": _vec(ob.location),
+            "rotation_euler": _vec(ob.rotation_euler), "scale": _vec(ob.scale),
+            "parent": ob.parent.name if ob.parent else None,
+            "collections": [c.name for c in ob.users_collection],
+            "visible": ob.visible_get(),
+            "materials": [s.material.name for s in ob.material_slots if s.material],
+            "modifiers": [m.type for m in ob.modifiers],
+        })
+    r = scene.render
+    return {
+        **_blend_info(),
+        "scene": scene.name,
+        "scenes": [s.name for s in bpy.data.scenes],
+        "object_count": len(scene.objects),
+        "objects": objs,
+        "truncated": len(scene.objects) > limit,
+        "active_object": bpy.context.view_layer.objects.active.name if bpy.context.view_layer.objects.active else None,
+        "selected": [o.name for o in scene.objects if o.select_get()],
+        "collections": [c.name for c in bpy.data.collections],
+        "materials": [m.name for m in bpy.data.materials],
+        "frame": {"start": scene.frame_start, "end": scene.frame_end, "current": scene.frame_current, "fps": r.fps},
+        "render": {"engine": r.engine, "resolution": [r.resolution_x, r.resolution_y],
+                   "percentage": r.resolution_percentage, "camera": scene.camera.name if scene.camera else None},
+        "unit_system": scene.unit_settings.system,
+    }
+
+
+def cmd_object_info(a):
+    ob = bpy.data.objects.get(str(a.get("name", "")))
+    if ob is None:
+        raise ValueError(f"No object named {a.get('name')!r}")
+    info = {
+        "name": ob.name, "type": ob.type, "location": _vec(ob.location),
+        "rotation_euler": _vec(ob.rotation_euler), "scale": _vec(ob.scale),
+        "dimensions": _vec(ob.dimensions), "parent": ob.parent.name if ob.parent else None,
+        "modifiers": [{"name": m.name, "type": m.type} for m in ob.modifiers],
+        "materials": [s.material.name for s in ob.material_slots if s.material],
+        "visible": ob.visible_get(),
+    }
+    if ob.type == "MESH":
+        me = ob.data
+        info["mesh"] = {"vertices": len(me.vertices), "edges": len(me.edges), "polygons": len(me.polygons)}
+    if ob.type == "LIGHT":
+        info["light"] = {"type": ob.data.type, "energy": ob.data.energy, "color": _vec(ob.data.color)}
+    if ob.type == "CAMERA":
+        info["camera"] = {"lens": ob.data.lens, "type": ob.data.type}
+    return info
+
+
+def _find_view3d():
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type == "VIEW_3D":
+                region = next((r for r in area.regions if r.type == "WINDOW"), None)
+                if region:
+                    return win, area, region
+    return None
+
+
+def cmd_screenshot(a):
+    """Capture the 3D viewport to a PNG (needs a Blender window); falls back to a small OpenGL render."""
+    out = Path(str(a.get("path") or Path(tempfile.gettempdir()) / "ruxt_blender_view.png"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    found = _find_view3d()
+    if found:
+        win, area, region = found
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            bpy.ops.screen.screenshot_area(filepath=str(out))
+        return {"path": str(out), "method": "viewport"}
+    scene, r = bpy.context.scene, bpy.context.scene.render
+    old = (r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format)
+    try:
+        r.resolution_x, r.resolution_y, r.resolution_percentage = 960, 540, 100
+        r.image_settings.file_format = "PNG"
+        r.filepath = str(out)
+        bpy.ops.render.opengl(write_still=True, view_context=False)
+    finally:
+        r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format = old
+    return {"path": str(out), "method": "opengl_render"}
+
+
+def cmd_execute_code(a):
+    code = a.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("code must be a non-empty string")
+    allowed = [d for d in (a.get("allowed_dirs") or []) if isinstance(d, str)]
+    import math, random
+    ns = {"__name__": "__ruxt_script__", "bpy": bpy, "math": math, "random": random}
+    try:
+        import bmesh, mathutils
+        ns.update(bmesh=bmesh, mathutils=mathutils, Vector=mathutils.Vector, Euler=mathutils.Euler)
+    except ImportError:
+        pass
+    buf = io.StringIO()
+    try:
+        compiled = compile(code, "<ruxt_script>", "exec")
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf), guarded(allowed):
+            exec(compiled, ns)
+    except BaseException as exc:  # SystemExit/KeyboardInterrupt from a script must not kill Blender
+        tb = traceback.format_exc(limit=6)
+        return {"executed": False, "error": f"{type(exc).__name__}: {exc}", "traceback": tb[-3000:], "output": buf.getvalue()[-6000:]}
+    return {"executed": True, "output": buf.getvalue()[-6000:], **_blend_info()}
+
+
+def cmd_render(a):
+    scene = bpy.context.scene
+    r = scene.render
+    out = Path(str(a.get("path") or Path(tempfile.gettempdir()) / "ruxt_render.png"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    animation = bool(a.get("animation", False))
+    if a.get("engine") in ("CYCLES", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
+        r.engine = a["engine"]
+    if a.get("resolution_x"):
+        r.resolution_x = int(a["resolution_x"])
+    if a.get("resolution_y"):
+        r.resolution_y = int(a["resolution_y"])
+    if a.get("samples") and r.engine == "CYCLES":
+        scene.cycles.samples = int(a["samples"])
+    if scene.camera is None:
+        raise ValueError("The scene has no active camera; create one and set scene.camera first.")
+    r.filepath = str(out)
+    if animation:
+        bpy.ops.render.render(animation=True)
+        return {"path": str(out), "animation": True, "frames": [scene.frame_start, scene.frame_end]}
+    r.image_settings.file_format = "PNG"
+    bpy.ops.render.render(write_still=True)
+    return {"path": str(out), "animation": False, "resolution": [r.resolution_x, r.resolution_y]}
+
+
+def cmd_save(a):
+    path = a.get("path")
+    if path:
+        bpy.ops.wm.save_as_mainfile(filepath=str(path))
+    elif bpy.data.filepath:
+        bpy.ops.wm.save_mainfile()
+    else:
+        raise ValueError("This project has never been saved; pass a path.")
+    return {"saved": bpy.data.filepath}
+
+
+def cmd_open(a):
+    path = Path(str(a.get("path", "")))
+    if path.suffix.lower() != ".blend" or not path.is_file():
+        raise ValueError("path must be an existing .blend file")
+    bpy.ops.wm.open_mainfile(filepath=str(path))
+    return {"opened": str(path)}
+
+
+def cmd_export(a):
+    path = Path(str(a.get("path", "")))
+    ext = path.suffix.lower()
+    selected = bool(a.get("selected_only", False))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if ext in (".glb", ".gltf"):
+        bpy.ops.export_scene.gltf(filepath=str(path), use_selection=selected)
+    elif ext == ".fbx":
+        bpy.ops.export_scene.fbx(filepath=str(path), use_selection=selected)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_export"):
+            bpy.ops.wm.obj_export(filepath=str(path), export_selected_objects=selected)
+        else:
+            bpy.ops.export_scene.obj(filepath=str(path), use_selection=selected)
+    else:
+        raise ValueError("Supported export types: .glb .gltf .fbx .obj")
+    return {"exported": str(path)}
+
+
+def cmd_import(a):
+    path = Path(str(a.get("path", "")))
+    ext = path.suffix.lower()
+    if not path.is_file():
+        raise ValueError("path must be an existing file")
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=str(path))
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=str(path))
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=str(path))
+        else:
+            bpy.ops.import_scene.obj(filepath=str(path))
+    else:
+        raise ValueError("Supported import types: .glb .gltf .fbx .obj")
+    return {"imported": str(path)}
+
+
+COMMANDS = {
+    "ping": cmd_ping, "scene_info": cmd_scene_info, "object_info": cmd_object_info,
+    "screenshot": cmd_screenshot, "execute_code": cmd_execute_code, "render": cmd_render,
+    "save": cmd_save, "open": cmd_open, "export": cmd_export, "import": cmd_import,
+}
+
+
+def dispatch(cmd, args):
+    """Run one command. Pure function of (cmd, args); the caller decides which thread it runs on."""
+    fn = COMMANDS.get(cmd)
+    if fn is None:
+        raise ValueError(f"Unknown command {cmd!r}. Known: {', '.join(sorted(COMMANDS))}")
+    return fn(args if isinstance(args, dict) else {})
+
+
+# ---------------------------------------------------------------------------------------------
+# Socket server (background thread) + main-thread executor
+# ---------------------------------------------------------------------------------------------
+
+def _process_jobs():
+    """bpy.app.timers callback: run queued commands on the main thread."""
+    try:
+        for _ in range(8):
+            job = _jobs.get_nowait()
+            try:
+                job["result"] = {"ok": True, "result": dispatch(job["cmd"], job["args"])}
+            except BaseException as exc:
+                job["result"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            job["done"].set()
+    except queue.Empty:
+        pass
+    return None if _state["stop"] else 0.05
+
+
+def _handle_line(raw):
+    try:
+        msg = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"ok": False, "error": "invalid JSON"}
+    if not isinstance(msg, dict):
+        return {"ok": False, "error": "request must be a JSON object"}
+    reply = {"id": msg.get("id")}
+    if not secrets.compare_digest(str(msg.get("token", "")), _state["token"] or "!"):
+        return {**reply, "ok": False, "error": "unauthorized"}
+    job = {"cmd": msg.get("cmd"), "args": msg.get("args") or {}, "done": threading.Event(), "result": None}
+    _jobs.put(job)
+    if not job["done"].wait(COMMAND_TIMEOUT):
+        return {**reply, "ok": False, "error": "timed out waiting for Blender's main thread"}
+    return {**reply, **job["result"]}
+
+
+def _serve_client(conn):
+    with conn:
+        conn.settimeout(1.0)
+        buf = b""
+        while not _state["stop"]:
+            try:
+                chunk = conn.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not chunk:
+                return
+            buf += chunk
+            if len(buf) > MAX_LINE and b"\n" not in buf:
+                return
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if line.strip():
+                    out = json.dumps(_handle_line(line.decode("utf-8", "replace"))) + "\n"
+                    try:
+                        conn.sendall(out.encode("utf-8"))
+                    except OSError:
+                        return
+
+
+def _accept_loop(server):
+    server.settimeout(0.5)
+    while not _state["stop"]:
+        try:
+            conn, _addr = server.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            return
+        threading.Thread(target=_serve_client, args=(conn,), daemon=True).start()
+
+
+def _write_bridge_file():
+    BRIDGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    BRIDGE_FILE.write_text(json.dumps({
+        "host": HOST, "port": _state["port"], "token": _state["token"], "pid": os.getpid(),
+        "blender_version": ".".join(str(x) for x in bpy.app.version),
+    }), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        os.chmod(BRIDGE_FILE, 0o600)
+
+
+def start(port=DEFAULT_PORT):
+    if _state["server"] is not None:
+        return _state["port"]
+    server = None
+    for p in range(port, port + PORT_TRIES):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind((HOST, p))
+            server = s
+            break
+        except OSError:
+            s.close()
+    if server is None:
+        raise RuntimeError(f"No free port in {port}-{port + PORT_TRIES - 1}")
+    server.listen(4)
+    _state.update(server=server, port=server.getsockname()[1], token=secrets.token_urlsafe(24), stop=False)
+    _state["thread"] = threading.Thread(target=_accept_loop, args=(server,), daemon=True)
+    _state["thread"].start()
+    bpy.app.timers.register(_process_jobs, first_interval=0.05, persistent=True)
+    _write_bridge_file()
+    atexit.register(stop)  # closing Blender must not leave a stale bridge file behind
+    print(f"[RuXt] Blender bridge listening on {HOST}:{_state['port']}")
+    return _state["port"]
+
+
+def stop():
+    _state["stop"] = True
+    server, _state["server"] = _state["server"], None
+    if server:
+        with contextlib.suppress(OSError):
+            server.close()
+    with contextlib.suppress(Exception):
+        if bpy.app.timers.is_registered(_process_jobs):
+            bpy.app.timers.unregister(_process_jobs)
+    with contextlib.suppress(OSError):
+        BRIDGE_FILE.unlink()
+    _state.update(token=None, port=None)
+
+
+# ---------------------------------------------------------------------------------------------
+# Blender UI + registration
+# ---------------------------------------------------------------------------------------------
+
+if bpy is not None:
+    class RUXT_OT_toggle(bpy.types.Operator):
+        bl_idname = "ruxt.toggle_bridge"
+        bl_label = "Start / stop RuXt bridge"
+
+        def execute(self, _context):
+            if _state["server"] is None:
+                start()
+            else:
+                stop()
+            return {"FINISHED"}
+
+    class RUXT_PT_panel(bpy.types.Panel):
+        bl_label = "RuXt Agent Bridge"
+        bl_idname = "RUXT_PT_panel"
+        bl_space_type = "VIEW_3D"
+        bl_region_type = "UI"
+        bl_category = "RuXt"
+
+        def draw(self, _context):
+            col = self.layout.column()
+            running = _state["server"] is not None
+            col.label(text=f"Listening on 127.0.0.1:{_state['port']}" if running else "Bridge stopped")
+            col.operator("ruxt.toggle_bridge", text="Stop bridge" if running else "Start bridge")
+
+    _CLASSES = (RUXT_OT_toggle, RUXT_PT_panel)
+
+    def register():
+        for c in _CLASSES:
+            bpy.utils.register_class(c)
+
+    def unregister():
+        stop()
+        for c in reversed(_CLASSES):
+            bpy.utils.unregister_class(c)
+
+
+if __name__ == "__main__" and bpy is not None:  # blender --python ruxt_blender_addon.py
+    register()
+    start()

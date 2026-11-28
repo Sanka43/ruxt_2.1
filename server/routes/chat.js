@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import db from '../db.js';
+import { previousDesktopGoal, isRetryPhrase } from '../services/retryGoal.js';
 import { loadSettingRows } from '../services/secretStore.js';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -418,6 +419,12 @@ Respond dynamically to the user in their language (Sinhala/English). Acknowledge
     if (hasSlashPcControl) {
       isDesktopIntent = true;
       targetDesktopGoal = cleanPrompt || 'inspect desktop screen and report active applications';
+      if (isRetryPhrase(cleanPrompt)) {
+        const earlier = previousDesktopGoal(
+          db.prepare("SELECT content FROM chat_messages WHERE session_id = ? AND role = 'user' ORDER BY rowid DESC LIMIT 15").all(sessionId)
+        );
+        if (earlier) targetDesktopGoal = `${earlier} (the user asked to try again; continue the same goal)`;
+      }
     } else if (isRuXtLeader && !isNaturalPlanning && !isSoftwareOrWebTask) {
       // Natural language desktop automation - MUST be unambiguous physical computer manipulation
       const isExplicitPcControlPhrase = (

@@ -1,30 +1,58 @@
 ---
 name: blender-design
-description: Plan and build Blender scenes with generated bpy scripts, then save, render a preview and verify the .blend
+description: Plan and build Blender scenes with generated bpy scripts, in a live visible Blender session or headless, then save, render a preview and verify the .blend
 ---
 
 # Blender design
 
 ## Tools
+Setup and projects
 - `app_status`: is Blender installed, which version, where projects live.
 - `create_project`: new project folder; returns `project_id`.
 - `list_projects`: existing projects and their .blend files.
-- `run_script`: run a bpy script you wrote for this request. New work starts from an empty scene; pass `open_file` to continue an existing .blend. Pass `save_as` to save.
-- `scene_info`: objects, materials, cameras, lights, frame range of a saved .blend.
-- `render_preview`: one PNG still (default 50% size) into the project's `previews/` folder.
-- `validate_output`: confirms the .blend is real and loads. Required before you say the work is done.
-- `open_in_blender`: open the result in a visible Blender window for the user.
 
-## Workflow
-1. `app_status`. Continue only if `installed` is true.
-2. `create_project` (or reuse one the user names).
-3. Plan stages: blockout, materials, lighting and camera, animation. Write one small bpy script per stage and `run_script` it with `open_file` set after the first stage and `save_as` set every time.
-4. `scene_info` to confirm the scene matches the plan; fix with another `run_script` if not.
-5. `render_preview` to check how it looks.
-6. `validate_output`, then report the project id, file name and what was built.
+Live session (one visible Blender window)
+- `live_start`: open Blender with the RuXt bridge (optionally with a project `.blend`), or reuse one already running. Call it before any other `live_*` tool.
+- `live_status`: is a live session connected, which Blender version and file.
+- `live_scene_info`: objects (transforms, materials, modifiers), selection, collections, render settings. Includes hand edits by the user.
+- `live_object_info`: one object in detail (dimensions, mesh counts, light/camera data).
+- `live_run_script`: run bpy you wrote, in the live scene. The user sees it at once and can undo with Ctrl+Z.
+- `live_screenshot`: PNG of the 3D viewport into `previews/`. Your eyes: use it after every stage.
+- `live_render`: render the active camera to PNG (or an animation to a frame folder) with optional engine, resolution, samples.
+- `live_save`: save the live scene as a `.blend` in the project.
+- `live_open`: load a saved project `.blend` into the live session.
+
+Headless (no window)
+- `run_script`: run bpy on a project. New work starts from an empty scene; pass `open_file` to continue a `.blend`; pass `save_as` to save.
+- `scene_info`, `render_preview`, `validate_output`, `open_in_blender` (show a saved file to the user).
+
+## Live workflow
+1. `app_status`. Continue only if `installed` is true. If it says `store_install` (Microsoft Store Blender), headless tools cannot run on this PC: use only the `live_*` tools and `validate_output` (header check). Do not tell the user to reinstall Blender; it is installed.
+2. `create_project` (or reuse the one the user names), then `live_start` (pass `file` to continue an existing `.blend`).
+3. `live_scene_info` to learn what is already there. Ask nothing the scene already answers.
+4. Plan stages for the request, for example blockout, details, materials, lighting and camera, animation. State the plan in two or three lines.
+5. For each stage: one small `live_run_script`, then `live_screenshot`, then fix anything wrong before the next stage.
+6. `live_render` for a final look when a camera exists, `live_save` with a clear name, then `validate_output` on that file.
+7. Report the project id, file name and what was built. Say plainly if anything failed or was skipped.
+
+## Headless workflow
+`create_project` → staged `run_script` (use `open_file` after the first stage, `save_as` every time) → `scene_info` → `render_preview` → `validate_output` → report.
+
+## bpy tips (write fresh code each time, these are only reminders)
+- Name everything you create (`obj.name = "Table_Top"`) and put it in a collection, so later edits can find it. Use `bpy.data.objects.get(name)` to reuse instead of duplicating on re-run.
+- Make scripts safe to run twice: check for an existing object or material first.
+- Prefer `bpy.data` API calls and `bmesh` over `bpy.ops` where possible; operators depend on the active context and fail more often. If you use an operator, make sure the object is active and in Object Mode.
+- Units are metres by default; give real-world sizes (a door is about 2.0 high). Apply scale (`transform_apply`) before booleans or bevels.
+- Modifiers beat destructive edits: Bevel, Subdivision Surface, Mirror, Array, Solidify, Boolean. Keep them on unless the user wants them applied.
+- Materials: Principled BSDF (`use_nodes = True`), set Base Color, Roughness, Metallic; for procedural looks add Noise, Voronoi, Color Ramp, Bump nodes. Set `viewport_display` colour too so solid mode looks right.
+- Lighting: a three-point rig (key, fill, rim) or an HDRI-free sun plus area light is enough; set light `energy` sensibly (area lights in the hundreds of watts, sun 2-5).
+- Camera: place it, point it with a `TRACK_TO` constraint on an Empty or object, set `scene.camera`, then frame the subject.
+- Animation: set `scene.frame_start/end`, insert keyframes with `keyframe_insert`, and set interpolation deliberately.
+- Render settings: Eevee for fast previews, Cycles for final quality with a low sample count first. Check `engine` names for the installed version (`BLENDER_EEVEE` vs `BLENDER_EEVEE_NEXT` in Blender 4.2+).
+- Version differences matter: if a call fails with an attribute error, read the error, check the Blender version from `live_status`, and adapt.
 
 ## Rules for scripts
-- Scripts run headless with no window. They may only write inside the project folder, cannot start programs and have no network.
-- Write fresh bpy code for each request; do not paste a fixed scene template.
-- Keep scripts short so a failure points at one stage. If `run_script` fails, read `stderr_tail`, fix that cause, and run again; do not repeat the same script.
-- Never say work is saved or done unless the tool result confirms it.
+- Scripts may only write inside the project folder, cannot start programs and have no network. If a guard error appears, change the approach; do not try to get around it.
+- Keep scripts short so a failure points at one stage. If a script fails, read the error and traceback, fix that cause, and run again; do not repeat the same script.
+- Never delete or overwrite what the user made by hand unless they asked. Tell the user what you are about to change when it touches their objects.
+- Never say work is saved, rendered or done unless the tool result confirms it. If a screenshot shows something different from what you intended, say so and fix it.

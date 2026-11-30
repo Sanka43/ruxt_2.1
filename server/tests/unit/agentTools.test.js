@@ -17,14 +17,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoAgents = path.resolve(here, '../../../agents');
 const STUB = path.join(here, 'fixtures', 'mcp-stub.mjs');
 
-const SLUGS = { never: 'zz-tools-never', always: 'zz-tools-always', first: 'zz-tools-first', legacy: 'zz-tools-legacy', unlisted: 'zz-tools-unlisted' };
+const SLUGS = { never: 'zz-tools-never', always: 'zz-tools-always', first: 'zz-tools-first', legacy: 'zz-tools-legacy', unlisted: 'zz-tools-unlisted', long: 'zz-tools-long', three: 'zz-tools-three', huge: 'zz-tools-huge', junk: 'zz-tools-junk' };
 const created = [];
 let dataDir, db, tools, loops, mgr, McpProcessClient;
 
-function makeAgent(slug, permissions) {
+function makeAgent(slug, permissions, extra = {}) {
   const dir = path.join(repoAgents, slug);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ format: 'ruxt-agent-package/v3', slug, name: slug, role: 'test', permissions }));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ format: 'ruxt-agent-package/v3', slug, name: slug, role: 'test', permissions, ...extra }));
   created.push(dir);
 }
 
@@ -49,6 +49,11 @@ if (sqliteOk) {
   makeAgent(SLUGS.always, { apps: ['testapp'], approval: { echo: 'always' } });
   makeAgent(SLUGS.first, { apps: ['testapp'], approval: { echo: 'first-use' } });
   makeAgent(SLUGS.unlisted, { apps: ['testapp'], approval: {} });
+  const allowAll = { apps: ['testapp'], approval: { echo: 'never', snap: 'never' } };
+  makeAgent(SLUGS.long, allowAll, { limits: { maxToolSteps: 80 } });
+  makeAgent(SLUGS.three, allowAll, { limits: { maxToolSteps: 3 } });
+  makeAgent(SLUGS.huge, allowAll, { limits: { maxToolSteps: 99999 } });
+  makeAgent(SLUGS.junk, allowAll, { limits: { maxToolSteps: 'lots' } });
   const legacyDir = path.join(repoAgents, SLUGS.legacy);
   fs.mkdirSync(legacyDir, { recursive: true });
   fs.writeFileSync(path.join(legacyDir, 'manifest.json'), JSON.stringify({ permissions: ['filesystem:write'] }));
@@ -80,7 +85,7 @@ t('policy: manifest decides; unlisted v3 tools ask once; legacy manifests keep w
 
 t('toolResultToText flattens MCP content and caps huge results', () => {
   assert.equal(tools.toolResultToText({ content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }), 'a\nb');
-  assert.match(tools.toolResultToText({ content: [{ type: 'image' }] }), /\[image\]/);
+  assert.match(tools.toolResultToText({ content: [{ type: 'image', data: 'x', mimeType: 'image/png' }] }), /\[image attached\]/);
   const big = tools.toolResultToText({ content: [{ type: 'text', text: 'x'.repeat(50000) }] });
   assert.ok(big.length < 21000 && /truncated 30000/.test(big));
 });
@@ -291,5 +296,83 @@ t('a denied tool is reported to the model as an error result', async () => {
     const out = await call;
     assert.match(messages.find((m) => m.role === 'tool').content, /did not approve/);
     assert.equal(out.content, 'ok, I will not run it');
+  } finally { mock.restore(); }
+});
+
+t('getMaxToolSteps: default 12, per-agent limit from the manifest, clamped, junk ignored', () => {
+  assert.equal(tools.getMaxToolSteps(SLUGS.never), 12);
+  assert.equal(tools.getMaxToolSteps('no-such-agent'), 12);
+  assert.equal(tools.getMaxToolSteps(SLUGS.long), 80);
+  assert.equal(tools.getMaxToolSteps(SLUGS.huge), 150);
+  assert.equal(tools.getMaxToolSteps(SLUGS.junk), 12);
+});
+
+t('OpenAI loop: an agent with a larger limit keeps going past 12 steps, and the final summary asks for "continue"', async () => {
+  const responses = Array.from({ length: 30 }, (_, i) => oaiToolMsg(oaiCall(`c${i}`, 'echo', { text: String(i) })));
+  responses.push(oaiText('done'));
+  const mock = mockFetch(responses);
+  try {
+    const out = await loops.runOpenAIToolLoop({ url: 'https://x', model: 'm', messages: [{ role: 'user', content: 'long job' }], mcpTools: [{ name: 'echo' }], agentSlug: SLUGS.long });
+    assert.equal(out.mcpEvents.length, 30);
+    assert.equal(out.content, 'done');
+  } finally { mock.restore(); }
+});
+
+t('OpenAI loop: the per-agent limit is the cap, and the wrap-up request tells the user to reply "continue"', async () => {
+  const responses = Array.from({ length: 3 }, (_, i) => oaiToolMsg(oaiCall(`c${i}`, 'echo', { text: String(i) })));
+  responses.push(oaiText('stopped early'));
+  const mock = mockFetch(responses);
+  try {
+    const messages = [{ role: 'user', content: 'x' }];
+    const out = await loops.runOpenAIToolLoop({ url: 'https://x', model: 'm', messages, mcpTools: [{ name: 'echo' }], agentSlug: SLUGS.three });
+    assert.equal(out.mcpEvents.length, 3);
+    const last = mock.requests[mock.requests.length - 1];
+    assert.equal(last.body.tools, undefined);
+    assert.match(last.body.messages[last.body.messages.length - 1].content, /reply "continue"/);
+  } finally { mock.restore(); }
+});
+
+t('executeAgentTool returns images from MCP image content, and the text mentions them', async () => {
+  const r = await tools.executeAgentTool(SLUGS.long, 'snap', {});
+  assert.equal(r.isError, false);
+  assert.match(r.text, /shot/);
+  assert.match(r.text, /\[image attached\]/);
+  assert.deepEqual(r.images, [{ mimeType: 'image/png', data: 'iVBORw0KGgo=' }]);
+});
+
+t('OpenAI loop: tool images reach the model as image_url parts; Claude as image blocks; Gemini as inlineData', async () => {
+  const mockO = mockFetch([oaiToolMsg(oaiCall('c1', 'snap', {})), oaiText('i see it')]);
+  try {
+    const messages = [{ role: 'user', content: 'look' }];
+    await loops.runOpenAIToolLoop({ url: 'https://x', model: 'm', messages, mcpTools: [{ name: 'snap' }], agentSlug: SLUGS.long });
+    const imgMsg = messages.find((m) => m.role === 'user' && Array.isArray(m.content));
+    assert.ok(imgMsg.content.some((p) => p.type === 'image_url' && p.image_url.url.startsWith('data:image/png;base64,')));
+  } finally { mockO.restore(); }
+
+  const mockC = mockFetch([{ json: { content: [{ type: 'tool_use', id: 'u1', name: 'snap', input: {} }] } }, { json: { content: [{ type: 'text', text: 'ok' }] } }]);
+  try {
+    const messages = [{ role: 'user', content: 'look' }];
+    await loops.runClaudeToolLoop({ apiKey: 'k', model: 'm', system: 's', messages, mcpTools: [{ name: 'snap', inputSchema: { type: 'object' } }], agentSlug: SLUGS.long });
+    const result = messages.filter((m) => Array.isArray(m.content)).flatMap((m) => m.content).find((c) => c.type === 'tool_result');
+    assert.ok(result.content.some((c) => c.type === 'image' && c.source.media_type === 'image/png'));
+  } finally { mockC.restore(); }
+
+  const mockG = mockFetch([{ json: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'snap', args: {} } }] } }] } }, { json: { candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] } }] } }]);
+  try {
+    const contents = [{ role: 'user', parts: [{ text: 'look' }] }];
+    await loops.runGeminiToolLoop({ apiKey: 'g', model: 'm', systemPrompt: 's', contents, mcpTools: [{ name: 'snap', inputSchema: { type: 'object' } }], agentSlug: SLUGS.long });
+    const turn = contents.find((c) => c.role === 'user' && c.parts.some((p) => p.functionResponse));
+    assert.ok(turn.parts.some((p) => p.inlineData?.mimeType === 'image/png'));
+  } finally { mockG.restore(); }
+});
+
+t('a model that rejects images gets one retry without them (text-only models)', async () => {
+  const mock = mockFetch([oaiToolMsg(oaiCall('c1', 'snap', {})), { ok: false, status: 400, text: 'images not supported' }, oaiText('worked without')]);
+  try {
+    const messages = [{ role: 'user', content: 'look' }];
+    const out = await loops.runOpenAIToolLoop({ url: 'https://x', model: 'm', messages, mcpTools: [{ name: 'snap' }], agentSlug: SLUGS.long });
+    assert.equal(out.content, 'worked without');
+    assert.equal(mock.requests.length, 3);
+    assert.ok(!JSON.stringify(mock.requests[2].body.messages).includes('image_url'), 'retry carries no images');
   } finally { mock.restore(); }
 });

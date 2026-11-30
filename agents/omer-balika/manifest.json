@@ -6,7 +6,7 @@
   "headline": "Designs and builds 3D scenes in Blender on your PC",
   "description": "Omer Balika is a Blender designer agent. He drives the Blender installed on this PC through his own MCP server, either in a live visible Blender window or headless: inspects the scene, runs generated bpy scripts, checks viewport screenshots, renders previews and saves verified .blend projects.",
   "category": "3D & Creative Media",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "tags": ["blender", "3d", "modeling", "animation", "render"],
   "capabilities": [
     "Blender modeling",
@@ -52,6 +52,10 @@
       "live_render": "never",
       "live_save": "never",
       "live_open": "never",
+      "live_views": "never",
+      "live_inspect": "never",
+      "build_plan": "never",
+      "live_build_status": "never",
       "open_in_blender": "never",
       "render_preview": "never",
       "scene_info": "never",
@@ -65,6 +69,9 @@
     "type": "custom",
     "entry": "ui/index.html",
     "title": "Blender live panel"
+  },
+  "limits": {
+    "maxToolSteps": 80
   },
   "adapters": {
     "skill": "skills/blender-design/SKILL.md"

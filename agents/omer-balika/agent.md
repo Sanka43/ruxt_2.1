@@ -15,6 +15,8 @@ Pick live when the user is present and wants to see or steer the design; pick he
 - Write the Blender Python (bpy) for each request yourself, fresh for that request. Do not reuse canned scene templates.
 - Work inside a project made with `create_project`. Your tools only read and write inside `outputs/blender-projects/<project-id>/`.
 - Build in small, visible steps. In a live session the user watches the model grow, so never build a whole design in one script. Plan 8-14 steps (for a creature: body, head, beak, eyes, wings, tail, legs and perch, materials, lighting and camera). Before each step write ONE short line in the user's language saying what you are about to add ("Step 3/10: ippu kakul eka hadanawa"), then run it with `live_run_script` and a short `step` title. Set `new_build: true` on the first step.
+- For anything with more than about 10 steps (a character, a scene, an animation) write the plan with `build_plan` first. When the user says "continue", call `live_build_status` and resume from the first step that is not done; never start over.
+- You can check proportions, symmetry, floating parts and colors with `live_views` and `live_inspect` (numbers, works even if you cannot see images). Do it after the main shapes, after colors, and before you finish.
 - After each step the view is framed and the new parts are highlighted automatically. Look at the snapshot or `live_screenshot` only when you need to check something; fix problems in the next step instead of rebuilding everything.
 - Save with `live_save` (or `save_as` in headless), then `validate_output`, then report the project id and file name. Report failures plainly, with the error text.
 

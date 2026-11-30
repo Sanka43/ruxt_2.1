@@ -174,22 +174,128 @@ def register(server, workspace, blend_file, require_blender, png_name_re, pid_sc
             out["error"] = result.get("error", "The script failed.")
         return out
 
-    @server.tool("live_screenshot",
-                 "Capture the 3D viewport of the live Blender to a PNG in the project's previews folder. Use it to check your work.",
-                 {"project_id": pid_schema, "output_name": {"type": "string", "description": "PNG name, default live-view.png"}},
-                 ["project_id"])
-    def live_screenshot(args):
-        pdir = workspace.project_dir(args.get("project_id"))
-        name = args.get("output_name") or "live-view.png"
-        if not png_name_re.match(name):
-            raise ToolError("output_name must be a plain name ending in .png.")
+    VIEWS = ["current", "front", "back", "left", "right", "top", "bottom", "iso", "iso_back", "camera"]
+    SHADINGS = ["WIREFRAME", "SOLID", "MATERIAL", "RENDERED"]
+
+    def capture(project_id, views, shading, prefix, max_width):
+        pdir = workspace.project_dir(project_id)
         previews = pdir / "previews"
         previews.mkdir(exist_ok=True)
-        out = previews / name
-        res = bridge_call("screenshot", {"path": str(out)}, timeout=60)
-        if not out.is_file() or out.stat().st_size == 0:
-            raise ToolError("Blender reported success but no screenshot was written.")
-        return {"ok": True, "preview": workspace.rel(out), "method": res.get("method"), "bytes": out.stat().st_size}
+        if shading is not None and shading not in SHADINGS:
+            raise ToolError(f"shading must be one of {SHADINGS}.")
+        bad = [v for v in views if v not in VIEWS]
+        if bad:
+            raise ToolError(f"unknown view {bad}; use any of {VIEWS}.")
+        width = bounded_int(max_width, 800, 160, 2000, "max_width")
+        res = bridge_call("capture", {"views": views, "dir": str(previews), "prefix": prefix, "max_width": width,
+                                      "shading": shading}, timeout=90)
+        shots, files = [], []
+        for shot in res.get("shots", []):
+            path = Path(shot.get("path", "")) if shot.get("path") else None
+            if path is not None and path.is_file() and path.stat().st_size > 0 and previews in path.parents:
+                shots.append({"view": shot["view"], "preview": workspace.rel(path)})
+                files.append(str(path))
+            else:
+                shots.append({"view": shot.get("view"), "error": shot.get("error", "no image was written")})
+        return {"ok": bool(files), "shots": shots, "shading": res.get("shading"), "_images": files}
+
+    @server.tool(
+        "live_screenshot",
+        "Look at the live 3D viewport. The image is returned to you (if your model can see images) and saved in the project's previews folder. "
+        "`view` picks the angle without disturbing the user's own view: current, front, back, left, right, top, bottom, iso, iso_back, camera. "
+        "Use shading MATERIAL to see the colours you assigned. If you cannot see images, use live_inspect for numbers instead.",
+        {"project_id": pid_schema, "view": {"type": "string", "enum": VIEWS, "description": "default current"},
+         "shading": {"type": "string", "enum": SHADINGS, "description": "Temporarily override viewport shading, e.g. MATERIAL"},
+         "output_name": {"type": "string", "description": "PNG name (kept for old calls); default live-<view>.png"},
+         "max_width": {"type": "integer", "description": "160-2000, default 800"}},
+        ["project_id"],
+    )
+    def live_screenshot(args):
+        view = args.get("view") or "current"
+        name = args.get("output_name")
+        if name and not png_name_re.match(name):
+            raise ToolError("output_name must be a plain name ending in .png.")
+        prefix = name[:-4] if name else "live"
+        return capture(args.get("project_id"), [view], args.get("shading"), prefix, args.get("max_width"))
+
+    @server.tool(
+        "live_views",
+        "Capture several angles at once (default front, right, top, iso) to check proportions, symmetry and colours. Costs one tool call; "
+        "all images are returned to you and saved in previews/. Use it after the main shapes exist and again before finishing.",
+        {"project_id": pid_schema,
+         "views": {"type": "array", "items": {"type": "string", "enum": VIEWS}, "description": "1-6 angles"},
+         "shading": {"type": "string", "enum": SHADINGS}, "max_width": {"type": "integer", "description": "160-2000, default 640"}},
+        ["project_id"],
+    )
+    def live_views(args):
+        views = args.get("views") or ["front", "right", "top", "iso"]
+        if not isinstance(views, list) or not 1 <= len(views) <= 6:
+            raise ToolError("views must be a list of 1-6 angles.")
+        return capture(args.get("project_id"), [str(v) for v in views], args.get("shading"), "views", args.get("max_width") or 640)
+
+    @server.tool(
+        "live_inspect",
+        "Numbers, not pictures: every part's size and position, overall size, FLOATING parts that touch nothing, left/right pairs that are not "
+        "mirrored, parts outside the camera frame, and colours. Works for any model; use it to verify proportions and that body parts are attached.",
+        {},
+    )
+    def live_inspect(_args):
+        return {"ok": True, "inspect": bridge_call("inspect", {}, timeout=60)}
+
+    # ---- keeping a long job on track: a plan the agent writes down, and what the add-on has already built ----
+
+    PLAN_NAME = "plan.json"
+    MAX_PLAN_BYTES = 20_000
+
+    @server.tool(
+        "build_plan",
+        "Write down (or read back) the plan for the current design so a long job survives interruptions and 'continue'. "
+        "Call it once at the start with the goal and the list of steps; update statuses as you go. Call with no plan to read it.",
+        {"project_id": pid_schema,
+         "plan": {"type": "object", "description": "{goal: string, steps: [{title, status: todo|doing|done}], notes: string}"}},
+        ["project_id"],
+    )
+    def build_plan(args):
+        pdir = workspace.project_dir(args.get("project_id"))
+        path = pdir / PLAN_NAME
+        plan = args.get("plan")
+        if plan is None:
+            if not path.is_file():
+                return {"ok": True, "plan": None, "_soft": True}
+            return {"ok": True, "plan": json.loads(path.read_text(encoding="utf-8"))}
+        if not isinstance(plan, dict):
+            raise ToolError("plan must be an object like {goal, steps: [{title, status}], notes}.")
+        steps = plan.get("steps", [])
+        if not isinstance(steps, list) or len(steps) > 60:
+            raise ToolError("plan.steps must be a list of at most 60 steps.")
+        clean = {"goal": str(plan.get("goal", ""))[:500], "notes": str(plan.get("notes", ""))[:2000],
+                 "steps": [{"title": str(st.get("title", ""))[:120] if isinstance(st, dict) else str(st)[:120],
+                            "status": (st.get("status") if isinstance(st, dict) and st.get("status") in ("todo", "doing", "done") else "todo")}
+                           for st in steps]}
+        text = json.dumps(clean, indent=1)
+        if len(text.encode("utf-8")) > MAX_PLAN_BYTES:
+            raise ToolError("plan is too large.")
+        path.write_text(text, encoding="utf-8")
+        return {"ok": True, "saved": True, "plan": clean}
+
+    @server.tool(
+        "live_build_status",
+        "Where the job stands: the saved plan, the build steps the live Blender has finished (title, what each created, ok/failed), and the step "
+        "running now. Call this first when the user says 'continue' or a turn was cut off, then carry on from the first step that is not done.",
+        {"project_id": pid_schema}, ["project_id"],
+    )
+    def live_build_status(args):
+        pdir = workspace.project_dir(args.get("project_id"))
+        plan_file = pdir / PLAN_NAME
+        plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file.is_file() else None
+        try:
+            log = bridge_call("steps", {}, timeout=10)
+            steps = [{"n": st["n"], "title": st["title"], "ok": st["ok"], "created": st.get("created", [])[:8],
+                      **({"error": st["error"]} if st.get("error") else {})} for st in log.get("steps", [])]
+            live = {"connected": True, "steps_done": steps, "current": log.get("current")}
+        except ToolError:
+            live = {"connected": False, "steps_done": [], "current": None}
+        return {"ok": True, "plan": plan, "live": live, "_soft": True}
 
     @server.tool(
         "live_render",

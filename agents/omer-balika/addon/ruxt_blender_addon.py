@@ -451,10 +451,227 @@ def cmd_import(a):
     return {"imported": str(path)}
 
 
+
+# ---- looking at the work: named camera angles, material shading, and numeric checks ----------------------------
+
+AXIS_VIEWS = {"front": "FRONT", "back": "BACK", "left": "LEFT", "right": "RIGHT", "top": "TOP", "bottom": "BOTTOM"}
+SHADINGS = ("WIREFRAME", "SOLID", "MATERIAL", "RENDERED")
+BODY_TYPES = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
+
+
+def _body_objects():
+    return [o for o in bpy.context.scene.objects if o.type in BODY_TYPES and o.visible_get()]
+
+
+def _set_shading_everywhere(kind):
+    """Material preview shows the colours the agent assigns; solid mode does not."""
+    if kind not in SHADINGS:
+        return
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type == "VIEW_3D":
+                area.spaces.active.shading.type = kind
+
+
+def cmd_shading(a):
+    kind = str(a.get("shading", "")).upper()
+    if kind not in SHADINGS:
+        raise ValueError(f"shading must be one of {', '.join(SHADINGS)}")
+    _set_shading_everywhere(kind)
+    return {"shading": kind}
+
+
+def _frame_bodies(win, area, region):
+    """Frame every visible model object in this viewport, then give the user's selection back."""
+    body = _body_objects()
+    if not body:
+        return
+    sel = [o.name for o in bpy.context.scene.objects if o.select_get()]
+    active = bpy.context.view_layer.objects.active
+    prefs = bpy.context.preferences.view
+    old_smooth = prefs.smooth_view
+    try:
+        for o in bpy.context.scene.objects:
+            o.select_set(o in body)
+        prefs.smooth_view = 0
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            bpy.ops.view3d.view_selected(use_all_regions=False)
+    finally:
+        prefs.smooth_view = old_smooth
+        for o in bpy.context.scene.objects:
+            o.select_set(o.name in sel)
+        if active and active.name in bpy.data.objects:
+            bpy.context.view_layer.objects.active = active
+
+
+def _scale_png(path, max_width):
+    img = bpy.data.images.load(str(path))
+    try:
+        w, h = img.size
+        if max_width and w > max_width:
+            img.scale(int(max_width), max(1, int(h * max_width / w)))
+            img.filepath_raw = str(path)
+            img.file_format = "PNG"
+            img.save()
+    finally:
+        bpy.data.images.remove(img)
+
+
+def cmd_capture(a):
+    """Capture the 3D viewport from one or more named angles without disturbing the user's own view.
+    views: front back left right top bottom iso iso_back camera current."""
+    import math
+    from mathutils import Euler
+    views = [str(v) for v in (a.get("views") or ["current"])][:6]
+    out_dir = Path(str(a.get("dir") or Path(tempfile.gettempdir()) / "ruxt_views"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    prefix = "".join(c for c in str(a.get("prefix") or "view") if c.isalnum() or c in "-_")[:40] or "view"
+    max_width = max(160, min(int(a.get("max_width") or 800), 2000))
+    shading = str(a.get("shading") or "").upper() or None
+    if shading and shading not in SHADINGS:
+        raise ValueError(f"shading must be one of {', '.join(SHADINGS)}")
+    found = _find_view3d()
+    if not found:
+        raise ValueError("No 3D viewport is open in Blender, so there is nothing to capture.")
+    win, area, region = found
+    space = area.spaces.active
+    r3d = space.region_3d
+    saved = (r3d.view_rotation.copy(), r3d.view_location.copy(), r3d.view_distance, r3d.view_perspective, space.shading.type)
+    prefs = bpy.context.preferences.view
+    old_smooth = prefs.smooth_view
+    shots = []
+    try:
+        prefs.smooth_view = 0
+        if shading:
+            space.shading.type = shading
+        for v in views:
+            if v == "current":
+                pass
+            elif v in AXIS_VIEWS:
+                with bpy.context.temp_override(window=win, area=area, region=region):
+                    bpy.ops.view3d.view_axis(type=AXIS_VIEWS[v])
+                _frame_bodies(win, area, region)
+            elif v in ("iso", "iso_back"):
+                r3d.view_perspective = "PERSP"
+                r3d.view_rotation = Euler((math.radians(63), 0, math.radians(38 if v == "iso" else 218))).to_quaternion()
+                _frame_bodies(win, area, region)
+            elif v == "camera":
+                if bpy.context.scene.camera is None:
+                    shots.append({"view": v, "error": "the scene has no active camera"})
+                    continue
+                with bpy.context.temp_override(window=win, area=area, region=region):
+                    bpy.ops.view3d.view_camera()
+            else:
+                shots.append({"view": v, "error": "unknown view"})
+                continue
+            _redraw_viewports()
+            path = out_dir / f"{prefix}-{v}.png"
+            with bpy.context.temp_override(window=win, area=area, region=region):
+                bpy.ops.screen.screenshot_area(filepath=str(path))
+            _scale_png(path, max_width)
+            shots.append({"view": v, "path": str(path)})
+    finally:
+        prefs.smooth_view = old_smooth
+        r3d.view_rotation, r3d.view_location, r3d.view_distance, r3d.view_perspective = saved[0], saved[1], saved[2], saved[3]
+        space.shading.type = saved[4] if not a.get("keep_shading") else space.shading.type
+        _redraw_viewports()
+    return {"shots": shots, "shading": space.shading.type}
+
+
+def _hex(color):
+    r, g, b = (max(0, min(255, int(round(c ** (1 / 2.2) * 255)))) for c in color[:3])
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _base_color(ob):
+    for slot in ob.material_slots:
+        mat = slot.material
+        if not mat:
+            continue
+        if mat.use_nodes and mat.node_tree:
+            node = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if node is not None:
+                return {"material": mat.name, "base_color": _hex(node.inputs["Base Color"].default_value)}
+        return {"material": mat.name, "base_color": _hex(mat.diffuse_color)}
+    return None
+
+
+def cmd_inspect(a):
+    """Numbers instead of eyes: sizes and positions of every part, loose/floating parts, left-right asymmetry,
+    parts outside the camera frame, colours. Lets a model without vision still check proportions and contact."""
+    from mathutils import Vector
+    tol_frac = 0.01
+    body = _body_objects()[:150]
+    parts = []
+    for o in body:
+        corners = [o.matrix_world @ Vector(c) for c in o.bound_box]
+        mn = [min(c[i] for c in corners) for i in range(3)]
+        mx = [max(c[i] for c in corners) for i in range(3)]
+        parts.append({"name": o.name, "type": o.type, "min": _vec(mn), "max": _vec(mx),
+                      "size": _vec([mx[i] - mn[i] for i in range(3)]), "center": _vec([(mx[i] + mn[i]) / 2 for i in range(3)]),
+                      "parent": o.parent.name if o.parent else None, "modifiers": [m.type for m in o.modifiers],
+                      "color": _base_color(o)})
+    result = {"part_count": len(parts), "shading": None, "parts": parts}
+    found = _find_view3d()
+    if found:
+        result["shading"] = found[1].spaces.active.shading.type
+    if not parts:
+        return result
+    omin = [min(p["min"][i] for p in parts) for i in range(3)]
+    omax = [max(p["max"][i] for p in parts) for i in range(3)]
+    size = [omax[i] - omin[i] for i in range(3)]
+    diag = max(1e-6, (size[0] ** 2 + size[1] ** 2 + size[2] ** 2) ** 0.5)
+    tol = diag * tol_frac
+    result["overall"] = {"min": _vec(omin), "max": _vec(omax), "size": _vec(size), "height_z": round(size[2], 4),
+                         "lowest_z": round(omin[2], 4)}
+
+    def gap(p, q):
+        d = [max(p["min"][i] - q["max"][i], q["min"][i] - p["max"][i], 0.0) for i in range(3)]
+        return (d[0] ** 2 + d[1] ** 2 + d[2] ** 2) ** 0.5
+
+    floating = []
+    if len(parts) > 1:
+        for p in parts:
+            nearest = min(gap(p, q) for q in parts if q is not p)
+            if nearest > tol:
+                floating.append({"name": p["name"], "gap_to_nearest_part": round(nearest, 4)})
+    result["floating_parts"] = floating
+
+    asym = []
+    names = {p["name"]: p for p in parts}
+    cx0 = (omin[0] + omax[0]) / 2
+    for name, p in names.items():
+        for left, right in (("_L", "_R"), (".L", ".R"), ("_l", "_r"), (".l", ".r"), ("Left", "Right"), ("left", "right")):
+            if left in name:
+                other = names.get(name.replace(left, right, 1))
+                if other:
+                    dsz = max(abs(p["size"][i] - other["size"][i]) for i in range(3))
+                    dpos = abs((p["center"][0] - cx0) + (other["center"][0] - cx0))
+                    if dsz > 0.1 * max(p["size"]) or dpos > 0.05 * diag:
+                        asym.append({"pair": [name, other["name"]], "size_difference": round(dsz, 4), "mirror_offset": round(dpos, 4)})
+    result["asymmetric_pairs"] = asym
+
+    cam = bpy.context.scene.camera
+    if cam is not None:
+        from bpy_extras.object_utils import world_to_camera_view
+        scene = bpy.context.scene
+        outside = []
+        for o in body:
+            pts = [world_to_camera_view(scene, cam, o.matrix_world @ Vector(c)) for c in o.bound_box]
+            if all(not (0 <= v.x <= 1 and 0 <= v.y <= 1) for v in pts):
+                outside.append(o.name)
+        result["outside_camera"] = outside
+    else:
+        result["outside_camera"] = None
+    result["lights"] = [o.name for o in bpy.context.scene.objects if o.type == "LIGHT"]
+    result["camera"] = cam.name if cam else None
+    return result
+
+
 COMMANDS = {
     "ping": cmd_ping, "scene_info": cmd_scene_info, "object_info": cmd_object_info,
     "screenshot": cmd_screenshot, "execute_code": cmd_execute_code, "render": cmd_render,
-    "save": cmd_save, "open": cmd_open, "export": cmd_export, "import": cmd_import,
+    "save": cmd_save, "capture": cmd_capture, "inspect": cmd_inspect, "shading": cmd_shading, "open": cmd_open, "export": cmd_export, "import": cmd_import,
 }
 
 
@@ -637,6 +854,7 @@ def _fresh_start():
     the viewport) with an empty one. Reloading the startup file closes every popup; it keeps user preferences."""
     try:
         bpy.ops.wm.read_homefile(use_empty=True)
+        _set_shading_everywhere("MATERIAL")  # colours the agent assigns show up while the user watches
     except Exception as exc:
         print(f"[RuXt] could not reset the startup scene: {exc}")
     return None

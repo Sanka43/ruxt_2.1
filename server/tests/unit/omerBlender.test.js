@@ -46,8 +46,9 @@ test.after(() => { client?.shutdown(); fs.rmSync(tmp, { recursive: true, force: 
 
 test('server lists all Omer tools', { skip }, () => {
   assert.deepEqual(client.tools.map((t) => t.name).sort(), [
-    'app_status', 'create_project', 'list_projects', 'live_object_info', 'live_open', 'live_render',
-    'live_run_script', 'live_save', 'live_scene_info', 'live_screenshot', 'live_start', 'live_status',
+    'app_status', 'build_plan', 'create_project', 'list_projects', 'live_build_status', 'live_inspect',
+    'live_object_info', 'live_open', 'live_render', 'live_run_script', 'live_save', 'live_scene_info',
+    'live_screenshot', 'live_start', 'live_status', 'live_views',
     'open_in_blender', 'render_preview', 'run_script', 'scene_info', 'validate_output'
   ]);
 });
@@ -194,6 +195,16 @@ test('live tools: not connected is a normal answer, then they drive a (fake) liv
       let result = { pong: true, blender_version: '4.2.0', file: null };
       if (req.cmd === 'execute_code') result = { executed: true, output: 'ok\n' };
       if (req.cmd === 'screenshot') { fs.writeFileSync(req.args.path, 'PNG'); result = { path: req.args.path, method: 'viewport' }; }
+      if (req.cmd === 'capture') {
+        const shots = req.args.views.map((view) => {
+          const file = path.join(req.args.dir, `${req.args.prefix}-${view}.png`);
+          fs.writeFileSync(file, Buffer.from('89504e470d0a1a0a', 'hex'));
+          return { view, path: file };
+        });
+        result = { shots, shading: req.args.shading || 'MATERIAL' };
+      }
+      if (req.cmd === 'inspect') result = { part_count: 2, floating_parts: [{ name: 'Floater', gap_to_nearest_part: 1.4 }], asymmetric_pairs: [] };
+      if (req.cmd === 'steps') result = { steps: [{ n: 1, title: 'Body', ok: true, created: ['Body'] }], current: null };
       sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result, error: 'unauthorized' }) + '\n');
     });
   });
@@ -214,7 +225,7 @@ test('live tools: not connected is a normal answer, then they drive a (fake) liv
 
     const shot = await call('live_screenshot', { project_id: pid });
     assert.equal(shot.body.ok, true);
-    assert.ok(shot.body.preview.endsWith('previews/live-view.png'));
+    assert.ok(shot.body.shots[0].preview.endsWith('previews/live-current.png'));
     for (const bad of ['../x.png', 'a/b.png', 'x.exe']) {
       assert.equal((await call('live_screenshot', { project_id: pid, output_name: bad })).isError, true, bad);
     }
@@ -248,5 +259,73 @@ test('Microsoft Store Blender: found as a live-only install, headless tools expl
     assert.match(headless.text, /live_/);
   } finally {
     store.shutdown();
+  }
+});
+
+test('looking at the work: views come back as MCP images, are saved in previews/, and bad input is rejected', { skip }, async () => {
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      fakeLive.seen.push(req);
+      let result = { pong: true, blender_version: '5.3.0', file: null };
+      if (req.cmd === 'capture') {
+        const shots = req.args.views.map((view) => {
+          const file = path.join(req.args.dir, `${req.args.prefix}-${view}.png`);
+          fs.writeFileSync(file, Buffer.from('89504e470d0a1a0a', 'hex'));
+          return { view, path: file };
+        });
+        result = { shots, shading: req.args.shading || 'MATERIAL' };
+      }
+      if (req.cmd === 'inspect') result = { part_count: 2, floating_parts: [{ name: 'Floater', gap_to_nearest_part: 1.4 }], asymmetric_pairs: [] };
+      if (req.cmd === 'steps') result = { steps: [{ n: 1, title: 'Body', ok: true, created: ['Body'] }, { n: 2, title: 'Head', ok: false, error: 'boom', created: [] }], current: null };
+      sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result }) + '\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: server.address().port, token: 'tok' }));
+    const pid = (await call('create_project', { name: 'look test' })).body.project_id;
+
+    const raw = await client.callTool('live_views', { project_id: pid, shading: 'MATERIAL' });
+    assert.equal(raw.isError, undefined);
+    const images = raw.content.filter((c) => c.type === 'image');
+    assert.equal(images.length, 4, 'default front, right, top, iso');
+    assert.equal(images[0].mimeType, 'image/png');
+    assert.equal(Buffer.from(images[0].data, 'base64').subarray(1, 4).toString(), 'PNG');
+    const body = JSON.parse(raw.content[0].text);
+    assert.deepEqual(body.shots.map((x) => x.view), ['front', 'right', 'top', 'iso']);
+    assert.equal(body._images, undefined, 'file paths are not echoed back as data');
+    assert.ok(fs.existsSync(path.join(workspace, 'outputs', 'blender-projects', body.shots[0].preview)));
+    assert.equal(fakeLive.seen.filter((r) => r.cmd === 'capture').at(-1).args.shading, 'MATERIAL');
+
+    const one = await client.callTool('live_screenshot', { project_id: pid, view: 'front' });
+    assert.equal(one.content.filter((c) => c.type === 'image').length, 1);
+
+    for (const bad of [{ view: 'sideways' }, { shading: 'FANCY' }, { output_name: '../x.png' }, { max_width: 5 }]) {
+      assert.equal((await call('live_screenshot', { project_id: pid, ...bad })).isError, true, JSON.stringify(bad));
+    }
+    assert.equal(JSON.parse((await client.callTool('live_views', { project_id: pid, views: [] })).content[0].text).shots.length, 4, 'an empty list means the default angles');
+    assert.equal((await call('live_views', { project_id: pid, views: ['front', 'back', 'left', 'right', 'top', 'bottom', 'iso'] })).isError, true);
+
+    const ins = (await call('live_inspect')).body;
+    assert.equal(ins.inspect.floating_parts[0].name, 'Floater');
+
+    // resume support: plan + finished steps
+    assert.equal((await call('build_plan', { project_id: pid })).body.plan, null);
+    const saved = await call('build_plan', { project_id: pid, plan: { goal: 'a human', steps: [{ title: 'Body', status: 'done' }, { title: 'Head', status: 'bogus' }, 'Hands'] } });
+    assert.deepEqual(saved.body.plan.steps.map((x) => x.status), ['done', 'todo', 'todo']);
+    assert.equal((await call('build_plan', { project_id: pid, plan: { steps: Array.from({ length: 61 }, () => 'x') } })).isError, true);
+    const status = (await call('live_build_status', { project_id: pid })).body;
+    assert.equal(status.plan.goal, 'a human');
+    assert.deepEqual(status.live.steps_done.map((x) => [x.title, x.ok]), [['Body', true], ['Head', false]]);
+    assert.equal(status.live.steps_done[1].error, 'boom');
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(bridgeFile, { force: true });
   }
 });

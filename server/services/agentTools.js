@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { mcpClientManager } from './mcpClientManager.js';
+import { extractImages } from './toolImages.js';
 
 // Everything an agent's MCP tool call goes through, whichever AI provider made the call:
 //   1. approval  - the agent manifest's permissions.approval says never | first-use | always
@@ -11,6 +12,7 @@ import { mcpClientManager } from './mcpClientManager.js';
 //   4. result    - MCP content is flattened to text and capped before a model sees it
 
 export const MAX_TOOL_STEPS = 12;
+const MAX_TOOL_STEPS_CEILING = 150;
 const RESULT_CHAR_LIMIT = 20_000;
 const approvalTimeoutMs = () => Number(process.env.RUXT_TOOL_APPROVAL_TIMEOUT_MS) || 120_000;
 const AUDIT_ARG_LIMIT = 500;
@@ -42,6 +44,15 @@ function loadManifest(agentSlug) {
   } catch (_) {
     return null;
   }
+}
+
+/**
+ * Tool calls one chat turn may make. Default 12; an agent whose jobs are long (a 3D character is 40+ calls)
+ * raises it with `limits.maxToolSteps` in its manifest (whole number, clamped to 1-150).
+ */
+export function getMaxToolSteps(agentSlug) {
+  const n = loadManifest(agentSlug)?.limits?.maxToolSteps;
+  return Number.isInteger(n) && n >= 1 ? Math.min(n, MAX_TOOL_STEPS_CEILING) : MAX_TOOL_STEPS;
 }
 
 function permissionsOf(agentSlug) {
@@ -151,7 +162,7 @@ export function withLock(key, fn) {
 export function toolResultToText(result) {
   let text;
   if (Array.isArray(result?.content)) {
-    text = result.content.map((c) => (c?.type === 'text' ? c.text : `[${c?.type || 'content'}]`)).join('\n');
+    text = result.content.map((c) => (c?.type === 'text' ? c.text : c?.type === 'image' ? '[image attached]' : `[${c?.type || 'content'}]`)).join('\n');
   } else {
     text = typeof result === 'string' ? result : JSON.stringify(result ?? null);
   }
@@ -192,7 +203,7 @@ export async function executeAgentTool(agentSlug, tool, args = {}) {
     const raw = await withLock(lockKeyFor(agentSlug), () => mcpClientManager.callTool(agentSlug, tool, args));
     const isError = !!raw?.isError;
     audit(agentSlug, tool, args, { status: isError ? 'tool-error' : 'ok', policy, ms: Date.now() - started });
-    return { text: toolResultToText(raw), isError };
+    return { text: toolResultToText(raw), isError, images: extractImages(raw) };
   } catch (err) {
     audit(agentSlug, tool, args, { status: 'failed', policy, error: String(err.message).slice(0, 300), ms: Date.now() - started });
     return { text: `Tool ${tool} failed: ${err.message}`, isError: true };

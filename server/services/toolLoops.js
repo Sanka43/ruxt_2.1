@@ -1,11 +1,20 @@
 import { mcpClientManager } from './mcpClientManager.js';
-import { executeAgentTool, MAX_TOOL_STEPS } from './agentTools.js';
+import { executeAgentTool, getMaxToolSteps } from './agentTools.js';
+import { claudeToolResult, openAIImageMessage, geminiImageParts, pruneOldImages, stripAllImages, hasImages } from './toolImages.js';
 
 // Multi-step tool loops, one per API family. The model keeps calling tools (every call goes through
 // executeAgentTool) until it answers in plain text or MAX_TOOL_STEPS is reached; the last request
 // is sent without tools and asks for a summary, so the user always gets a reply.
 
-const FINAL_NUDGE = 'The tool step limit was reached. Summarize what was done, what failed and what is still pending. Do not call more tools.';
+const FINAL_NUDGE = 'The tool step limit for this turn was reached. Summarize what was done, what failed and what is still pending, and tell the user they can reply "continue" to carry on from there. Do not call more tools.';
+
+// Text-only models reject requests that contain images. When a request that has images fails, retry it once without them.
+async function postWithImageFallback(url, headers, body, messagesRef) {
+  const res = await post(url, headers, body);
+  if (res.ok || !hasImages(messagesRef) || ![400, 415, 422].includes(res.status)) return res;
+  stripAllImages(messagesRef);
+  return post(url, headers, body);
+}
 
 async function post(url, headers, body) {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -28,13 +37,16 @@ export async function runOpenAIToolLoop({ url, headers = {}, model, messages, mc
   const mcpEvents = [];
   let usage = null;
 
-  for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
-    const lastChance = step === MAX_TOOL_STEPS;
+  const maxSteps = agentSlug ? getMaxToolSteps(agentSlug) : 12;
+
+  for (let step = 0; step <= maxSteps; step++) {
+    const lastChance = step === maxSteps;
     if (lastChance) messages.push({ role: 'user', content: FINAL_NUDGE });
+    pruneOldImages(messages);
     const body = { model, messages };
     if (tools && !lastChance) body.tools = tools;
 
-    const res = await post(url, headers, body);
+    const res = await postWithImageFallback(url, headers, body, messages);
     if (!res.ok) throw providerError(label, res.status, await res.text(), mcpEvents.length);
     const data = await res.json();
     usage = data.usage || usage;
@@ -43,12 +55,16 @@ export async function runOpenAIToolLoop({ url, headers = {}, model, messages, mc
     if (!calls.length) return { content: msg.content || '', usage, mcpEvents };
 
     messages.push(msg);
+    const images = [];
     for (const tc of calls) {
       const args = parseArgs(tc.function?.arguments);
       const r = await executeAgentTool(agentSlug, tc.function?.name, args);
       mcpEvents.push({ tool: tc.function?.name, args, result: r.isError ? { error: r.text } : { text: r.text } });
       messages.push({ role: 'tool', tool_call_id: tc.id, content: r.text });
+      images.push(...(r.images || []));
     }
+    const imageMessage = openAIImageMessage(images); // tool messages are text only, so images follow as a user message
+    if (imageMessage) messages.push(imageMessage);
   }
   return { content: '', usage, mcpEvents }; // unreachable: the last iteration always returns
 }
@@ -60,13 +76,16 @@ export async function runClaudeToolLoop({ apiKey, model, system, messages, mcpTo
   const mcpEvents = [];
   let usage = null;
 
-  for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
-    const lastChance = step === MAX_TOOL_STEPS;
+  const maxSteps = agentSlug ? getMaxToolSteps(agentSlug) : 12;
+
+  for (let step = 0; step <= maxSteps; step++) {
+    const lastChance = step === maxSteps;
     if (lastChance) messages.push({ role: 'user', content: FINAL_NUDGE });
+    pruneOldImages(messages);
     const body = { model, max_tokens: maxTokens, system, messages };
     if (tools && !lastChance) body.tools = tools;
 
-    const res = await post('https://api.anthropic.com/v1/messages', headers, body);
+    const res = await postWithImageFallback('https://api.anthropic.com/v1/messages', headers, body, messages);
     if (!res.ok) throw providerError('Claude API', res.status, await res.text(), mcpEvents.length);
     const data = await res.json();
     usage = data.usage || usage;
@@ -81,7 +100,7 @@ export async function runClaudeToolLoop({ apiKey, model, system, messages, mcpTo
       const args = tu.input || {};
       const r = await executeAgentTool(agentSlug, tu.name, args);
       mcpEvents.push({ tool: tu.name, args, result: r.isError ? { error: r.text } : { text: r.text } });
-      results.push({ type: 'tool_result', tool_use_id: tu.id, content: r.text, ...(r.isError ? { is_error: true } : {}) });
+      results.push(claudeToolResult(tu.id, r.text, r.images || [], r.isError));
     }
     messages.push({ role: 'user', content: results });
   }
@@ -96,13 +115,16 @@ export async function runGeminiToolLoop({ apiKey, model, systemPrompt, contents,
   const mcpEvents = [];
   let usage = null;
 
-  for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
-    const lastChance = step === MAX_TOOL_STEPS;
+  const maxSteps = agentSlug ? getMaxToolSteps(agentSlug) : 12;
+
+  for (let step = 0; step <= maxSteps; step++) {
+    const lastChance = step === maxSteps;
     if (lastChance) contents.push({ role: 'user', parts: [{ text: FINAL_NUDGE }] });
+    pruneOldImages(contents);
     const body = { systemInstruction: { parts: [{ text: systemPrompt }] }, contents };
     if (tools && !lastChance) body.tools = tools;
 
-    const res = await post(url, headers, body);
+    const res = await postWithImageFallback(url, headers, body, contents);
     if (!res.ok) {
       const text = await res.text();
       let detail = text.slice(0, 180);
@@ -120,13 +142,15 @@ export async function runGeminiToolLoop({ apiKey, model, systemPrompt, contents,
 
     contents.push(candidate.content);
     const responses = [];
+    const images = [];
     for (const part of calls) {
       const { name, args = {} } = part.functionCall;
       const r = await executeAgentTool(agentSlug, name, args);
       mcpEvents.push({ tool: name, args, result: r.isError ? { error: r.text } : { text: r.text } });
       responses.push({ functionResponse: { name, response: { content: r.text, isError: r.isError } } });
+      images.push(...(r.images || []));
     }
-    contents.push({ role: 'user', parts: responses });
+    contents.push({ role: 'user', parts: [...responses, ...geminiImageParts(images)] });
   }
   return { content: '', usage, mcpEvents };
 }

@@ -39,7 +39,7 @@ test('scriptEscapesRoot judges Windows and POSIX paths the same way on every OS'
 test('client starts, lists tools and calls one', async () => {
   const client = new McpProcessClient('t:basic', { command: nodeCmd, args: [STUB], env: { ELECTRON_RUN_AS_NODE: '1' } }, here);
   const tools = await client.start();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['crash', 'echo', 'slow']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['crash', 'echo', 'slow', 'snap']);
   const res = await client.callTool('echo', { text: 'hi' });
   assert.match(res.content[0].text, /hi$/);
   client.shutdown();

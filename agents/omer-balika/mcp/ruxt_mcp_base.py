@@ -17,11 +17,14 @@ What this file provides (so no agent re-implements it):
   - the stdio JSON-RPC 2.0 loop of the Model Context Protocol
   - a project workspace with strict id and file-name checks (no traversal, no folders in names)
   - bounded numbers, output tails, a process runner with timeout
+  - images: a handler may return {"_images": ["/abs/path/a.png", ...]}; the files become MCP image content so a
+    vision-capable model can look at them (files over MAX_IMAGE_BYTES are skipped; the dict is still returned as text)
 Handlers return a dict. {"ok": False, ...} is reported to the model as a tool error unless the dict
 also has "_soft": True (a negative answer such as "file is not valid", which is a normal result).
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -32,6 +35,8 @@ from pathlib import Path
 
 PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 TAIL_CHARS = 4000
+MAX_IMAGE_BYTES = 2_000_000
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
 class ToolError(Exception):
@@ -121,6 +126,20 @@ class Workspace:
         return Path(path).relative_to(self.root).as_posix()
 
 
+def image_items(paths):
+    """MCP image content for files this server wrote itself. Anything missing, too big or not an image is skipped."""
+    items = []
+    for raw in paths or []:
+        try:
+            path = Path(raw)
+            mime = IMAGE_TYPES.get(path.suffix.lower())
+            if mime and path.is_file() and 0 < path.stat().st_size <= MAX_IMAGE_BYTES:
+                items.append({"type": "image", "data": base64.b64encode(path.read_bytes()).decode("ascii"), "mimeType": mime})
+        except OSError:
+            continue
+    return items
+
+
 def schema(properties, required=()):
     return {"type": "object", "properties": properties, "required": list(required)}
 
@@ -152,7 +171,8 @@ class McpServer:
         try:
             result = tool["handler"](params.get("arguments") or {})
             soft = isinstance(result, dict) and result.pop("_soft", False)
-            body = {"content": [{"type": "text", "text": json.dumps(result)}]}
+            images = result.pop("_images", None) if isinstance(result, dict) else None
+            body = {"content": [{"type": "text", "text": json.dumps(result)}, *image_items(images)]}
             if isinstance(result, dict) and result.get("ok") is False and not soft:
                 body["isError"] = True
             self._send({"jsonrpc": "2.0", "id": msg_id, "result": body})

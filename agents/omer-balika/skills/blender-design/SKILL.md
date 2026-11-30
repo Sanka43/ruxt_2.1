@@ -17,7 +17,11 @@ Live session (one visible Blender window)
 - `live_scene_info`: objects (transforms, materials, modifiers), selection, collections, render settings. Includes hand edits by the user.
 - `live_object_info`: one object in detail (dimensions, mesh counts, light/camera data).
 - `live_run_script`: run bpy you wrote as ONE build step in the live scene. Pass `step` (short title), `new_build: true` on the first step. Returns the objects the step `created`. The user sees it at once and can undo with Ctrl+Z.
-- `live_screenshot`: PNG of the 3D viewport into `previews/`. Your eyes: use it after every stage.
+- `live_screenshot`: look at the viewport from an angle (`view`: current, front, back, left, right, top, bottom, iso, iso_back, camera; `shading: "MATERIAL"` shows colors). The image is returned to you when your model can see images, and saved in `previews/`.
+- `live_views`: several angles in one call (default front, right, top, iso). Use it to check proportions, symmetry and colors.
+- `live_inspect`: the same checks as numbers (works without vision): sizes and positions of every part, `floating_parts` (not touching anything), `asymmetric_pairs`, `outside_camera`, colors.
+- `build_plan`: write down / read back the plan (goal, steps with todo/doing/done) in the project.
+- `live_build_status`: the saved plan plus the steps the live Blender has already finished. Call it first on "continue".
 - `live_render`: render the active camera to PNG (or an animation to a frame folder) with optional engine, resolution, samples.
 - `live_save`: save the live scene as a `.blend` in the project.
 - `live_open`: load a saved project `.blend` into the live session.
@@ -35,6 +39,14 @@ Headless (no window)
 6. `live_render` for a final look when a camera exists, `live_save` with a clear name, then `validate_output` on that file.
 7. Report the project id, file name and what was built. Say plainly if anything failed or was skipped.
 
+## Long jobs (a character, a scene, anything over about 10 steps)
+- Your tool budget per turn is large (up to 80 calls) but not unlimited. Write the plan with `build_plan` at the start and mark steps `done` as you go (update every few steps, not every call), so work can resume.
+- If the user says "continue", or the previous turn ended early: call `live_build_status` first, read the plan and the finished steps, check the scene with `live_scene_info`, and carry on from the first step not done. Never start over, never rebuild parts that exist.
+- Check cadence: after the main shapes exist call `live_views` and `live_inspect`; again after materials; again before finishing. Between those, rely on the `created` list of each step. Fix problems in the next step.
+- Save with `live_save` after major milestones (body done, colors done, rig done, animation done), so a crash loses little.
+- If you are close to your tool budget, stop at a clean point: save, update the plan, and tell the user to reply "continue".
+- For humans/characters read `blender-human`, for colors `blender-materials`, for rigging and motion `blender-animation`.
+
 ## Headless workflow
 `create_project` → staged `run_script` (use `open_file` after the first stage, `save_as` every time) → `scene_info` → `render_preview` → `validate_output` → report.
 
@@ -47,8 +59,8 @@ Headless (no window)
 - Materials: Principled BSDF (`use_nodes = True`), set Base Color, Roughness, Metallic; for procedural looks add Noise, Voronoi, Color Ramp, Bump nodes. Set `viewport_display` colour too so solid mode looks right.
 - Lighting: a three-point rig (key, fill, rim) or an HDRI-free sun plus area light is enough; set light `energy` sensibly (area lights in the hundreds of watts, sun 2-5).
 - Camera: place it, point it with a `TRACK_TO` constraint on an Empty or object, set `scene.camera`, then frame the subject.
-- Animation: set `scene.frame_start/end`, insert keyframes with `keyframe_insert`, and set interpolation deliberately.
-- Render settings: Eevee for fast previews, Cycles for final quality with a low sample count first. Check `engine` names for the installed version (`BLENDER_EEVEE` vs `BLENDER_EEVEE_NEXT` in Blender 4.2+).
+- Animation: set `scene.frame_start/end`, insert keyframes with `keyframe_insert`, and set interpolation deliberately. Blender 5.x has no `action.fcurves`; see `blender-animation`.
+- Render settings: Eevee for fast previews, Cycles for final quality with a low sample count first. Engine identifiers differ by version (`BLENDER_EEVEE` / `BLENDER_EEVEE_NEXT`): read the enum.
 - Version differences matter: if a call fails with an attribute error, read the error, check the Blender version from `live_status`, and adapt.
 
 ## Rules for scripts

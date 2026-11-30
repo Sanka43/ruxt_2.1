@@ -1,5 +1,6 @@
 import { spawn, execFile } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execCliSync } from './safeExec.js';
 
@@ -242,20 +243,33 @@ export async function updateClaudeCli(bin) {
   return r;
 }
 
-/** Run one prompt through the CLI (used as the Claude fallback when no API key is set). */
-export function runClaudePrompt(bin, prompt, { timeoutMs = 120000 } = {}) {
+/**
+ * Run one prompt through the CLI (used as the Claude fallback when no API key is set).
+ * With `mcp` ({ config, allowedTools }) the agent's MCP servers are attached and ONLY those tools are allowed,
+ * so an agent like Omer can drive Blender through the signed-in CLI.
+ */
+export function runClaudePrompt(bin, prompt, { timeoutMs = 120000, mcp = null } = {}) {
   return new Promise((resolve, reject) => {
     let child;
+    let cfgFile = null;
+    const args = ['-p', '--no-session-persistence'];
+    if (mcp?.allowedTools?.length) {
+      cfgFile = path.join(os.tmpdir(), `ruxt-mcp-${process.pid}-${Date.now()}.json`);
+      fs.writeFileSync(cfgFile, JSON.stringify(mcp.config));
+      args.push('--mcp-config', cfgFile, '--strict-mcp-config', '--allowedTools', ...mcp.allowedTools);
+    }
+    const cleanup = () => { if (cfgFile) { try { fs.unlinkSync(cfgFile); } catch (_) {} } };
     try {
-      child = spawn(bin, ['-p', '--no-session-persistence'], { env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: env().TEMP || undefined });
-    } catch (e) { return reject(e); }
+      child = spawn(bin, args, { env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: env().TEMP || undefined });
+    } catch (e) { cleanup(); return reject(e); }
     let out = '', err = '';
-    const timer = setTimeout(() => { try { child.kill(); } catch (_) {} reject(new Error('Claude CLI timed out')); }, timeoutMs);
+    const timer = setTimeout(() => { try { child.kill(); } catch (_) {} cleanup(); reject(new Error('Claude CLI timed out')); }, timeoutMs);
     child.stdout.on('data', c => { out += c; });
     child.stderr.on('data', c => { err += c; });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('error', (e) => { clearTimeout(timer); cleanup(); reject(e); });
     child.on('close', (code) => {
       clearTimeout(timer);
+      cleanup();
       if (code === 0 && out.trim()) resolve(out.trim());
       else reject(new Error((err.trim() || out.trim() || `Claude CLI exited with code ${code}`).slice(0, 300)));
     });

@@ -254,6 +254,14 @@ export async function generateAIResponse({
     } catch (_) {}
   }
 
+  // Claude Code CLI (signed in) can run the agent's MCP servers itself, so it is the no-key tool path.
+  if (mcpTools.length > 0 && settings.engine_status_claude !== 'paused' && settings.engine_status_claude !== 'disconnected') {
+    try {
+      const cliRes = await callClaude({ apiKey: null, model: null, systemPrompt, userMessage, history, agentSlug });
+      if (cliRes) return { ...cliRes, provider: 'claude-cli (MCP Enabled)' };
+    } catch (e) { primaryError = primaryError || e; }
+  }
+
   // Fallbacks E-G cannot call tools. An agent whose job is to operate an app must not answer as if it had.
   if (mcpTools.length > 0) {
     throw new Error(`No AI engine that supports tool calling is available for ${agentName}. Add a Gemini, Claude, OpenAI, OpenRouter or xAI key, or connect Antigravity, in Settings.${primaryError ? ` (${primaryError.message})` : ''}`);
@@ -403,7 +411,9 @@ async function callClaude({ apiKey, model, systemPrompt, userMessage, history, i
     if (claudeBin) {
       // Prompt goes over stdin, never through a shell command line
       const promptCombined = `${systemPrompt}\n\nUser Question:\n${userMessage}`;
-      const output = await runClaudePrompt(claudeBin, promptCombined);
+      // Tool agents (Omer/Blender): attach their MCP servers to the CLI; long timeout since builds take minutes
+      const mcp = agentSlug && agentSlug !== 'ruxt' ? mcpClientManager.getClaudeCliMcpConfig(agentSlug) : null;
+      const output = await runClaudePrompt(claudeBin, promptCombined, mcp ? { mcp, timeoutMs: 600000 } : {});
       return {
         content: output,
         provider: 'claude-cli',

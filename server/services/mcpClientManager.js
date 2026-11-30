@@ -283,6 +283,30 @@ class McpClientManager {
   }
 
   /**
+   * Claude Code CLI `--mcp-config` object for an agent: only servers that pass validation.
+   * Returns { config, allowedTools } or null when the agent declares none.
+   */
+  getClaudeCliMcpConfig(agentSlug) {
+    const mcpServers = this.getAgentMcpManifest(agentSlug);
+    const agentDir = this.resolveAgentDir(agentSlug);
+    const userProfile = process.env.USERPROFILE || '';
+    const workspace = path.join(userProfile, '.ruxt', 'workspace');
+
+    const config = { mcpServers: {} };
+    const allowedTools = [];
+    for (const [key, conf] of Object.entries(mcpServers)) {
+      const args = (conf.args || []).map(arg =>
+        String(arg).replace(/\$\{agentDir\}/g, agentDir).replace(/\$\{workspace\}/g, workspace)
+      );
+      const resolved = { ...conf, args };
+      if (!validateMcpServerConfig(resolved, agentDir).ok) continue;
+      config.mcpServers[key] = { command: conf.command || 'python', args, env: conf.env || {} };
+      allowedTools.push(`mcp__${key}`); // whole server, nothing else (no Bash/Write)
+    }
+    return allowedTools.length ? { config, allowedTools } : null;
+  }
+
+  /**
    * Starts all declared MCP servers for an agent and discovers tools
    */
   async ensureAgentMcpTools(agentSlug) {

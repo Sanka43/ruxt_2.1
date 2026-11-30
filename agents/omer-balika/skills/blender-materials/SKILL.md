@@ -10,7 +10,7 @@ description: Color and material recipes for Blender models (skin, hair, cloth, m
   `lin = (c/12.92) if c <= 0.04045 else ((c+0.055)/1.055) ** 2.4` for each of r, g, b in 0..1. Write a tiny helper in the script.
 - One material per color, named for what it is (`Skin`, `Hair_Brown`, `Shirt_Red`). Reuse with `bpy.data.materials.get(name)` so re-running a step does not make `Skin.001`.
 - Assign with `ob.data.materials.clear(); ob.data.materials.append(mat)`; use several slots for one object with several colors (assign by `polygon.material_index`).
-- Set `mat.diffuse_color` to the same color too, so Solid shading also shows it.
+- Set `mat.diffuse_color` to the same color too, so Solid shading and the Workbench render engine also show it (Workbench ignores node colors).
 
 ## Seeing it
 Colors only appear in the viewport with **Material Preview** shading. A fresh live session already uses it. For a check, call `live_screenshot` or `live_views` with `shading: "MATERIAL"`.

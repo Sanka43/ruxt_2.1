@@ -34,6 +34,9 @@ function startFakeBlender() {
         if (req.token !== TOKEN) reply = { id: req.id, ok: false, error: 'unauthorized' };
         else if (req.cmd === 'scene_info') reply = { id: req.id, ok: true, result: SCENE };
         else if (req.cmd === 'steps') reply = { id: req.id, ok: true, result: STEPS };
+        else if (req.cmd === 'animation_info') reply = { id: req.id, ok: true, result: { fps: 24, frame_start: 1, frame_end: 24, frame: 3, playing: false, animated: [{ name: 'rig', keys: 375, looping: true }] } };
+        else if (req.cmd === 'set_frame') reply = { id: req.id, ok: true, result: { frame: req.args.frame } };
+        else if (req.cmd === 'play') reply = { id: req.id, ok: true, result: { playing: req.args.action === 'start', frame: 3 } };
         else if (req.cmd === 'screenshot') {
           fs.writeFileSync(req.args.path, Buffer.from('89504e470d0a1a0a', 'hex'));
           reply = { id: req.id, ok: true, result: { path: req.args.path, method: 'viewport' } };
@@ -144,6 +147,52 @@ test('build timeline: /steps relays the step log, /steps/:n/image serves only st
     assert.equal((await fetch(`${base}/steps/2/image`)).status, 404);
     for (const bad of ['abc', '1.5', '12345']) assert.equal((await fetch(`${base}/steps/${bad}/image`)).status, 400, bad);
     assert.notEqual((await fetch(`${base}/steps/${encodeURIComponent('../../x')}/image`)).status, 200); // no route / not a number: never a file
+  } finally {
+    await new Promise((r) => web.close(r));
+    await new Promise((r) => blender.close(r));
+  }
+});
+
+test('animation card: /animation, the preview video, and bounded /frame and /play commands', async () => {
+  const express = (await import('express')).default;
+  const router = (await import('../../routes/blenderLive.js')).default;
+  const app = express();
+  app.use('/api/blender-live', router);
+  const web = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${web.address().port}/api/blender-live`;
+  const blender = await startFakeBlender();
+  const uiDir = path.join(path.dirname(bridgeFile), 'blender-ui');
+  const post = (p, body) => fetch(`${base}/${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    fs.rmSync(bridgeFile, { force: true });
+    fs.rmSync(path.join(uiDir, 'playblast.mp4'), { force: true });
+    const off = await (await fetch(`${base}/animation`)).json();
+    assert.equal(off.connected, false);
+    assert.deepEqual(off.animated, []);
+    assert.equal(off.playblast.exists, false);
+    assert.equal((await fetch(`${base}/playblast.mp4`)).status, 404);
+    assert.equal((await post('frame', { frame: 3 })).status, 409);
+
+    writeBridge(blender.address().port);
+    fs.mkdirSync(uiDir, { recursive: true });
+    fs.writeFileSync(path.join(uiDir, 'playblast.mp4'), Buffer.from('000000186674797069736f6d00000000', 'hex'));
+    const on = await (await fetch(`${base}/animation`)).json();
+    assert.equal(on.connected, true);
+    assert.equal(on.frame_end, 24);
+    assert.equal(on.playblast.exists, true);
+    assert.equal(on.animated[0].looping, true);
+
+    const vid = await fetch(`${base}/playblast.mp4`);
+    assert.equal(vid.status, 200);
+    assert.equal(vid.headers.get('content-type'), 'video/mp4');
+    const part = await fetch(`${base}/playblast.mp4`, { headers: { Range: 'bytes=4-7' } });
+    assert.equal(part.status, 206, 'the player can seek');
+    assert.equal(Buffer.from(await part.arrayBuffer()).toString(), 'ftyp');
+
+    assert.equal((await (await post('frame', { frame: 12 })).json()).frame, 12);
+    for (const bad of [{ frame: -1 }, { frame: 1.5 }, { frame: '3' }, { frame: 100001 }, {}]) assert.equal((await post('frame', bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await (await post('play', { action: 'start' })).json()).playing, true);
+    for (const bad of [{ action: 'rewind' }, {}]) assert.equal((await post('play', bad)).status, 400, JSON.stringify(bad));
   } finally {
     await new Promise((r) => web.close(r));
     await new Promise((r) => blender.close(r));

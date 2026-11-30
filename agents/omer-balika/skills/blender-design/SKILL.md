@@ -20,6 +20,9 @@ Live session (one visible Blender window)
 - `live_screenshot`: look at the viewport from an angle (`view`: current, front, back, left, right, top, bottom, iso, iso_back, camera; `shading: "MATERIAL"` shows colors). The image is returned to you when your model can see images, and saved in `previews/`.
 - `live_views`: several angles in one call (default front, right, top, iso). Use it to check proportions, symmetry and colors.
 - `live_inspect`: the same checks as numbers (works without vision): sizes and positions of every part, `floating_parts` (not touching anything), `asymmetric_pairs`, `outside_camera`, colors.
+- `live_metarig_joints`, `live_rig_human`, `live_animate` (walk / idle / wave), `live_filmstrip` (stills at several frames), `live_playblast` (MP4 preview the user plays in the RuXt panel), `live_play`, `live_set_frame`, `live_animation_info`: rigging and animation, see `blender-animation`.
+- Environments: `live_terrain` (ground with hills, island, water), `live_scatter` (many linked copies on a surface with slope/spacing/keep-out rules), `live_snap_to_ground`, `live_lighting` (studio, outdoor_day, golden_hour, night, interior), `live_camera_frame` (hero, front, side, top, wide, closeup). Rules in `blender-environment`.
+- `live_review`: generic quality gate (scale, floating/loose parts, ground, materials, names, light, camera, triangle budget, symmetry, animation). `live_deliver`: save + review + final image + optional turntable video + glb/fbx/obj + SUMMARY.md. `live_export` / `live_import`: single exports, or bring a user's glb/fbx/obj from the project folder into the scene.
 - `build_plan`: write down / read back the plan (goal, steps with todo/doing/done) in the project.
 - `live_build_status`: the saved plan plus the steps the live Blender has already finished. Call it first on "continue".
 - `live_render`: render the active camera to PNG (or an animation to a frame folder) with optional engine, resolution, samples.
@@ -34,9 +37,9 @@ Headless (no window)
 1. `app_status`. Continue only if `installed` is true. If it says `store_install` (Microsoft Store Blender), headless tools cannot run on this PC: use only the `live_*` tools and `validate_output` (header check). Do not tell the user to reinstall Blender; it is installed.
 2. `create_project` (or reuse the one the user names), then `live_start` (pass `file` to continue an existing `.blend`).
 3. `live_scene_info` to learn what is already there. Ask nothing the scene already answers.
-4. Plan stages for the request, for example blockout, details, materials, lighting and camera, animation. State the plan in two or three lines.
+4. Classify the task and write the brief and phase plan as described in `blender-planning`, save it with `build_plan`, and state it in two or three lines.
 5. Build as a visible sequence of small steps (8-14 for a character or prop). For each step: say one short line in chat about what you are adding, then `live_run_script` with a `step` title (`new_build: true` on the first step only). The user sees the Blender status bar, the highlighted new objects, the model kept in frame, and a timeline of snapshots in the RuXt panel. Then look at the result (the returned `created` list, or `live_screenshot`) and fix anything wrong in the next step.
-6. `live_render` for a final look when a camera exists, `live_save` with a clear name, then `validate_output` on that file.
+6. `live_review`, fix problems, then `live_deliver` (saves, final image, optional turntable and exports, SUMMARY.md). `validate_output` on the .blend if you want a header check.
 7. Report the project id, file name and what was built. Say plainly if anything failed or was skipped.
 
 ## Long jobs (a character, a scene, anything over about 10 steps)

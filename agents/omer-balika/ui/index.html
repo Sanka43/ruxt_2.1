@@ -49,6 +49,12 @@
     .thumb .t b { color: #fb923c; }
     .thumb.fail { border-color: #7f1d1d; } .thumb.run { border-style: dashed; border-color: #f97316; }
     .thumb .ph { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 11px; }
+    .anim { border-color: #1e3a5f; }
+    .anim video { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16 / 9; }
+    .anim input[type=range] { flex: 1; min-width: 120px; accent-color: #f97316; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+    .chip { background: #0b1220; border: 1px solid #1f2937; border-radius: 999px; padding: 2px 9px; font-size: 11px; color: #94a3b8; }
+    .chip b { color: #e2e8f0; font-weight: 600; }
     .msg { margin-top: 8px; font-size: 12px; } .msg.err { color: #f87171; } .msg.ok { color: #4ade80; }
   </style>
 </head>
@@ -69,6 +75,18 @@
         <div class="bar"><i id="barFill" style="width:0%"></i></div>
         <div class="strip" id="strip"></div>
         <div class="tag" id="stepNote" style="margin-top:6px"></div>
+      </div>
+
+      <div class="card anim" id="animCard" hidden>
+        <h2>Animation</h2>
+        <div class="chips" id="animChips"></div>
+        <video id="animVideo" controls loop muted playsinline hidden></video>
+        <div class="tag" id="animNoVideo">No preview video yet. Ask Omer to make a preview.</div>
+        <div class="row">
+          <button id="playBtn">Play in Blender</button>
+          <input type="range" id="frameSlider" min="1" max="24" value="1">
+          <span class="tag" id="frameLabel">frame 1</span>
+        </div>
       </div>
 
       <div class="card">
@@ -241,6 +259,45 @@
       pollSteps();
     });
     setInterval(pollSteps, 1200);
+
+    // ---- animation card: info, preview video, play and scrub in the live Blender ----
+    let animBusy = false, videoStamp = 0, scrubTimer = null, playing = false;
+    async function refreshAnimation() {
+      if (animBusy) return; animBusy = true;
+      try {
+        const a = await (await fetch("/api/blender-live/animation", { cache: "no-store" })).json();
+        const has = a.connected && ((a.animated || []).length > 0 || a.playblast?.exists);
+        $("animCard").hidden = !has;
+        if (!has) return;
+        const looping = (a.animated || []).some((o) => o.looping);
+        $("animChips").innerHTML =
+          '<span class="chip"><b>' + esc(a.frame_start) + "-" + esc(a.frame_end) + "</b> frames</span>" +
+          '<span class="chip"><b>' + esc(a.fps) + "</b> fps</span>" +
+          (looping ? '<span class="chip">loops</span>' : "") +
+          (a.animated || []).slice(0, 4).map((o) => '<span class="chip">' + esc(o.name) + " <b>" + esc(o.keys) + "</b> keys</span>").join("");
+        const sl = $("frameSlider");
+        sl.min = a.frame_start; sl.max = a.frame_end;
+        if (document.activeElement !== sl) sl.value = a.frame;
+        $("frameLabel").textContent = "frame " + a.frame;
+        playing = !!a.playing;
+        $("playBtn").textContent = playing ? "Stop playback" : "Play in Blender";
+        const v = $("animVideo");
+        if (a.playblast?.exists) {
+          if (a.playblast.mtime !== videoStamp) { videoStamp = a.playblast.mtime; v.src = "/api/blender-live/playblast.mp4?t=" + videoStamp; v.hidden = false; $("animNoVideo").hidden = true; v.play().catch(() => {}); }
+        } else { v.hidden = true; $("animNoVideo").hidden = false; }
+      } catch (_) { /* server restarting */ } finally { animBusy = false; }
+    }
+    async function post(path, body) {
+      return (await fetch("/api/blender-live/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    }
+    $("playBtn").onclick = async () => { await post("play", { action: playing ? "stop" : "start" }); refreshAnimation(); };
+    $("frameSlider").oninput = (e) => {
+      $("frameLabel").textContent = "frame " + e.target.value;
+      clearTimeout(scrubTimer);
+      scrubTimer = setTimeout(() => post("frame", { frame: Number(e.target.value) }), 120);
+    };
+    setInterval(refreshAnimation, 3000);
+    refreshAnimation();
     refreshStatus().then(() => connected && refreshShot());
     setInterval(refreshStatus, 6000);
   })();

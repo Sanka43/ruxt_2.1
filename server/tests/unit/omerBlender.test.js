@@ -46,10 +46,16 @@ test.after(() => { client?.shutdown(); fs.rmSync(tmp, { recursive: true, force: 
 
 test('server lists all Omer tools', { skip }, () => {
   assert.deepEqual(client.tools.map((t) => t.name).sort(), [
-    'app_status', 'build_plan', 'create_project', 'list_projects', 'live_build_status', 'live_inspect',
-    'live_object_info', 'live_open', 'live_render', 'live_run_script', 'live_save', 'live_scene_info',
-    'live_screenshot', 'live_start', 'live_status', 'live_views',
-    'open_in_blender', 'render_preview', 'run_script', 'scene_info', 'validate_output'
+    'app_status', 'build_plan', 'create_project', 'list_projects',
+    'live_animate', 'live_animation_info', 'live_build_status', 'live_camera_frame',
+    'live_deliver', 'live_export', 'live_filmstrip', 'live_import',
+    'live_inspect', 'live_lighting', 'live_metarig_joints', 'live_object_info',
+    'live_open', 'live_play', 'live_playblast', 'live_render',
+    'live_review', 'live_rig_human', 'live_run_script', 'live_save',
+    'live_scatter', 'live_scene_info', 'live_screenshot', 'live_set_frame',
+    'live_snap_to_ground', 'live_start', 'live_status', 'live_terrain',
+    'live_views', 'open_in_blender', 'render_preview', 'run_script',
+    'scene_info', 'validate_output'
   ]);
 });
 
@@ -319,11 +325,253 @@ test('looking at the work: views come back as MCP images, are saved in previews/
     assert.equal((await call('build_plan', { project_id: pid })).body.plan, null);
     const saved = await call('build_plan', { project_id: pid, plan: { goal: 'a human', steps: [{ title: 'Body', status: 'done' }, { title: 'Head', status: 'bogus' }, 'Hands'] } });
     assert.deepEqual(saved.body.plan.steps.map((x) => x.status), ['done', 'todo', 'todo']);
-    assert.equal((await call('build_plan', { project_id: pid, plan: { steps: Array.from({ length: 61 }, () => 'x') } })).isError, true);
+    assert.equal((await call('build_plan', { project_id: pid, plan: { steps: Array.from({ length: 81 }, () => 'x') } })).isError, true);
     const status = (await call('live_build_status', { project_id: pid })).body;
     assert.equal(status.plan.goal, 'a human');
     assert.deepEqual(status.live.steps_done.map((x) => [x.title, x.ok]), [['Body', true], ['Head', false]]);
     assert.equal(status.live.steps_done[1].error, 'boom');
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(bridgeFile, { force: true });
+  }
+});
+
+test('animation tools: rig, preset, scrub, filmstrip images and the preview video, with bad input rejected', { skip }, async () => {
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      fakeLive.seen.push(req);
+      let result = { pong: true };
+      if (req.cmd === 'rig_human') result = { rig: 'rig', bones: 706, vertex_groups: 160, unweighted_vertices: 0, deform_test_vertices_moved: 454, warnings: [] };
+      if (req.cmd === 'metarig_joints') result = { height: req.args.height, joints: { 'upper_arm.L': { head: [0.17, 0.02, 1.4], tail: [0.39, 0.08, 1.28] } } };
+      if (req.cmd === 'animate') result = { preset: req.args.preset, rig: req.args.rig, frames: req.args.frames || 24, loop: true, keyframes: 25 };
+      if (req.cmd === 'animation_info') result = { fps: 24, frame_start: 1, frame_end: 24, frame: 1, playing: false, animated: [{ name: 'rig', keys: 375, looping: true }] };
+      if (req.cmd === 'set_frame') result = { frame: req.args.frame };
+      if (req.cmd === 'play') result = { playing: req.args.action === 'start', frame: 1 };
+      if (req.cmd === 'filmstrip') {
+        result = { shots: req.args.frames.map((frame) => {
+          const file = path.join(req.args.dir, `${req.args.prefix}-f${String(frame).padStart(4, '0')}-${req.args.view}.png`);
+          fs.writeFileSync(file, Buffer.from('89504e470d0a1a0a', 'hex'));
+          return { view: req.args.view, frame, path: file };
+        }) };
+      }
+      if (req.cmd === 'playblast') { fs.writeFileSync(req.args.path, Buffer.from('000000186674797069736f6d', 'hex')); result = { path: req.args.path, frames: 24, fps: 24, size: [req.args.width, 360], bytes: 13 }; }
+      sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result }) + '\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: server.address().port, token: 'tok' }));
+    const pid = (await call('create_project', { name: 'anim test' })).body.project_id;
+    const sentLast = (cmd) => fakeLive.seen.filter((r) => r.cmd === cmd).at(-1);
+
+    assert.equal((await call('live_metarig_joints', { height: 1.8 })).body.joints['upper_arm.L'].head[0], 0.17);
+    assert.equal(sentLast('metarig_joints').args.height, 1.8);
+    for (const bad of [0, 99, 'tall', true]) assert.equal((await call('live_metarig_joints', { height: bad })).isError, true, String(bad));
+
+    assert.equal((await call('live_rig_human', { body: 'Body' })).body.rig.deform_test_vertices_moved, 454);
+    for (const bad of [undefined, '', 5]) assert.equal((await call('live_rig_human', { body: bad })).isError, true, String(bad));
+
+    const walk = (await call('live_animate', { preset: 'walk', strength: 1.5 })).body.animation;
+    assert.equal(walk.preset, 'walk');
+    assert.equal(sentLast('animate').args.rig, 'rig');
+    assert.equal(sentLast('animate').args.forward, '-Y');
+    for (const bad of [{ preset: 'moonwalk' }, { preset: 'walk', frames: 3 }, { preset: 'walk', frames: 999 }, { preset: 'walk', strength: 9 },
+      { preset: 'walk', forward: 'up' }, { preset: 'walk', rig: 7 }]) {
+      assert.equal((await call('live_animate', bad)).isError, true, JSON.stringify(bad));
+    }
+
+    assert.equal((await call('live_animation_info')).body.animation.animated[0].looping, true);
+    assert.equal((await call('live_set_frame', { frame: 12 })).body.frame, 12);
+    for (const bad of [-1, 100001, 1.5, 'x']) assert.equal((await call('live_set_frame', { frame: bad })).isError, true, String(bad));
+    assert.equal((await call('live_play', { action: 'start' })).body.playing, true);
+    assert.equal((await call('live_play', { action: 'rewind' })).isError, true);
+
+    const film = await client.callTool('live_filmstrip', { project_id: pid, frames: [1, 7, 13, 19], view: 'right' });
+    assert.equal(film.content.filter((c) => c.type === 'image').length, 4);
+    assert.deepEqual(JSON.parse(film.content[0].text).shots.map((x) => x.frame), [1, 7, 13, 19]);
+    for (const bad of [{ frames: [] }, { frames: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, { frames: [-3] }, { frames: ['a'] }, { frames: [1], view: 'sideways' }]) {
+      assert.equal((await call('live_filmstrip', { project_id: pid, ...bad })).isError, true, JSON.stringify(bad));
+    }
+
+    const blast = (await call('live_playblast', { project_id: pid, output_name: 'walk.mp4', width: 640 })).body;
+    assert.equal(blast.video.endsWith('previews/walk.mp4'), true);
+    assert.ok(fs.existsSync(path.join(path.dirname(bridgeFile), 'blender-ui', 'playblast.mp4')), 'newest preview is copied where the RuXt panel plays it from');
+    for (const bad of [{ output_name: '../x.mp4' }, { output_name: 'x.avi' }, { width: 5 }, { view: 'nope' }]) {
+      assert.equal((await call('live_playblast', { project_id: pid, ...bad })).isError, true, JSON.stringify(bad));
+    }
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(bridgeFile, { force: true });
+  }
+});
+
+test('pipeline tools: richer plan, review gate, delivery with summary, export and import (fake live Blender)', { skip }, async () => {
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const mp4 = Buffer.from('000000186674797069736f6d', 'hex');
+  const REVIEW = { type: 'object', passed: false, counts: { pass: 6, warn: 1, fail: 1, info: 0 }, stats: { objects: 5, triangles: 508, size: [1.2, 0.8, 0.775], lights: 1, camera: 'Cam' },
+    checks: [{ id: 'connected', status: 'fail', message: 'The model is 2 separate pieces.', items: ['Leg_4'] }, { id: 'names', status: 'warn', message: '1 objects still have default names.' }, { id: 'scale', status: 'pass', message: 'ok' }] };
+  let hasCamera = true;
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      fakeLive.seen.push(req);
+      let result = { pong: true };
+      const a = req.args || {};
+      if (req.cmd === 'review') result = { ...REVIEW, type: a.type, stats: { ...REVIEW.stats, camera: hasCamera ? 'Cam' : null } };
+      if (req.cmd === 'save') { fs.writeFileSync(a.path, 'BLENDER-v500'); result = { saved: a.path }; }
+      if (req.cmd === 'render') { fs.writeFileSync(a.path, png); result = { path: a.path }; }
+      if (req.cmd === 'capture') { const f = path.join(a.dir, `${a.prefix}-iso.png`); fs.writeFileSync(f, png); result = { shots: [{ view: 'iso', path: f }] }; }
+      if (req.cmd === 'turntable') { fs.writeFileSync(a.path, mp4); result = { path: a.path, frames: a.frames }; }
+      if (req.cmd === 'export') { if (a.path.endsWith('.obj')) { sock.write(JSON.stringify({ id: req.id, ok: false, error: 'exporter missing' }) + '\n'); return; } fs.writeFileSync(a.path, 'glTF'); result = { exported: a.path }; }
+      if (req.cmd === 'steps') result = { steps: [{ n: 1, title: 'Top', ok: true }, { n: 2, title: 'Legs', ok: false }], current: null };
+      if (req.cmd === 'scene_info') result = { objects: fakeLive.imported ? [{ name: 'Old' }, { name: 'Chair' }] : [{ name: 'Old' }] };
+      if (req.cmd === 'import') { fakeLive.imported = true; result = { imported: a.path }; }
+      sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result }) + '\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const projDir = (pid) => path.join(workspace, 'outputs', 'blender-projects', pid);
+  try {
+    fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: server.address().port, token: 'tok' }));
+    const pid = (await call('create_project', { name: 'pipeline test' })).body.project_id;
+    const sent = (cmd) => fakeLive.seen.filter((r) => r.cmd === cmd).at(-1);
+
+    // richer plan: phases, bounded and validated
+    const plan = await call('build_plan', { project_id: pid, plan: { goal: 'a table', type: 'object', style: 'stylized', scale: 'real', subjects: ['table'], assumptions: ['4 legs'],
+      acceptance: ['review passes'], deliverables: ['blend'], phases: [{ name: 'Blockout', steps: [{ title: 'Top', status: 'done' }, 'Legs'] }, { name: 'Finish', steps: ['Material'] }] } });
+    assert.deepEqual(plan.body.progress, { done: 1, total: 3 });
+    assert.equal(plan.body.plan.phases[0].steps[1].status, 'todo');
+    assert.equal((await call('build_plan', { project_id: pid })).body.plan.type, 'object');
+    for (const bad of [{ type: 'spaceship' }, { phases: [{ name: 'x', steps: Array.from({ length: 31 }, () => 'a') }] }, { phases: Array.from({ length: 13 }, () => ({ name: 'p', steps: [] })) },
+      { subjects: 'nope' }, { phases: ['x'] }]) {
+      assert.equal((await call('build_plan', { project_id: pid, plan: { goal: 'g', ...bad } })).isError, true, JSON.stringify(bad));
+    }
+
+    // review
+    const rev = (await call('live_review', { type: 'character', budget_tris: 5000, expected_size: [1, 2.5] })).body.review;
+    assert.equal(rev.passed, false);
+    assert.deepEqual(sent('review').args, { type: 'character', budget_tris: 5000, expected_size: [1, 2.5] });
+    assert.equal((await call('live_review')).body.review.type, 'other');
+    for (const bad of [{ type: 'spaceship' }, { budget_tris: 5 }, { expected_size: [5, 1] }, { expected_size: [1] }, { expected_size: ['a', 'b'] }]) {
+      assert.equal((await call('live_review', bad)).isError, true, JSON.stringify(bad));
+    }
+
+    // deliver (camera present): final render, turntable, glb ok, obj fails -> warning, summary written
+    const raw = await client.callTool('live_deliver', { project_id: pid, name: 'wooden table', type: 'object', turntable: true, turntable_frames: 48, engine: 'BLENDER_WORKBENCH', exports: ['glb', 'obj'] });
+    const del = JSON.parse(raw.content[0].text);
+    assert.equal(raw.isError, undefined);
+    assert.equal(raw.content.filter((c) => c.type === 'image').length, 1, 'the final image is returned for the model to look at');
+    assert.deepEqual(del.files.map((f) => f.kind), ['blend', 'final image', 'turntable video', 'glb export', 'summary']);
+    assert.ok(del.warnings.some((w) => /obj export failed/.test(w)) && del.warnings.some((w) => /review still has failures/.test(w)));
+    assert.equal(del.review.passed, false);
+    assert.ok(del.review.issues.some((i) => i.id === 'connected' && i.status === 'fail'));
+    assert.equal(sent('render').args.engine, 'BLENDER_WORKBENCH');
+    assert.equal(sent('turntable').args.frames, 48);
+    assert.ok(fs.existsSync(path.join(path.dirname(bridgeFile), 'blender-ui', 'playblast.mp4')));
+    const summary = fs.readFileSync(path.join(workspace, 'outputs', 'blender-projects', del.summary), 'utf8');
+    assert.match(summary, /# wooden table/);
+    assert.match(summary, /Goal: a table/);
+    assert.match(summary, /Plan \(1\/3 steps done\)/);
+    assert.match(summary, /\[fail\] connected/);
+    assert.match(summary, /2\. Legs \(failed\)/);
+    assert.match(summary, /wooden table\.glb/);
+    assert.ok(fs.existsSync(path.join(projDir(pid), 'exports', 'wooden table.glb')));
+
+    // no camera: the final image falls back to a viewport shot and says so
+    hasCamera = false;
+    const noCam = (await call('live_deliver', { project_id: pid, name: 'nocam', exports: [] })).body;
+    assert.ok(noCam.warnings.some((w) => /no camera/.test(w)));
+    assert.ok(fs.existsSync(path.join(projDir(pid), 'previews', 'nocam-final.png')));
+    assert.equal(noCam.files.some((f) => /export/.test(f.kind)), false);
+    hasCamera = true;
+
+    for (const bad of [{ name: '../x' }, { name: 'a/b' }, { type: 'spaceship' }, { exports: ['stl'] }, { exports: 'glb' }, { engine: 'RAY' }, { turntable_frames: 5 }, { timeout_s: 1 }]) {
+      assert.equal((await call('live_deliver', { project_id: pid, ...bad })).isError, true, JSON.stringify(bad));
+    }
+
+    // export / import
+    assert.equal((await call('live_export', { project_id: pid, format: 'glb', name: 'part', selected_only: true })).body.file.endsWith('exports/part.glb'), true);
+    assert.equal(sent('export').args.selected_only, true);
+    for (const bad of [{ format: 'stl' }, { format: 'glb', name: '../x' }, { format: 'glb', name: 'a.b/c' }]) assert.equal((await call('live_export', { project_id: pid, ...bad })).isError, true, JSON.stringify(bad));
+    fs.writeFileSync(path.join(projDir(pid), 'chair.glb'), 'glTF');
+    const imp = (await call('live_import', { project_id: pid, file: 'chair.glb' })).body;
+    assert.deepEqual(imp.new_objects, ['Chair']);
+    for (const bad of ['../chair.glb', 'chair.stl', 'missing.glb', 'dir/chair.glb', 7]) assert.equal((await call('live_import', { project_id: pid, file: bad })).isError, true, String(bad));
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(bridgeFile, { force: true });
+  }
+});
+
+test('environment tools: arguments are validated and forwarded; add-on results come back (fake live Blender)', { skip }, async () => {
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      fakeLive.seen.push(req);
+      let result = { pong: true };
+      if (req.cmd === 'terrain') result = { terrain: 'Terrain', size: req.args.size || 100, vertices: 100, z_range: [-1, 5], palette: req.args.palette || 'grass' };
+      if (req.cmd === 'scatter') result = { placed: req.args.count || 50, requested: req.args.count || 50, collection: req.args.collection || 'Scatter_X', rejected: { slope: 3 } };
+      if (req.cmd === 'snap_to_ground') result = { snapped: req.args.objects.map((name) => ({ name, moved_z: 0.5 })), skipped: [] };
+      if (req.cmd === 'lighting') result = { preset: req.args.preset, lights: ['RuXt_Light_Sun'], world: 'RuXt_World', strength: req.args.strength || 1 };
+      if (req.cmd === 'camera_frame') result = { camera: 'Camera_Main', shot: req.args.shot, distance: 50 };
+      sock.write(JSON.stringify({ id: req.id, ok: req.token === 'tok', result }) + '\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    fs.writeFileSync(bridgeFile, JSON.stringify({ host: '127.0.0.1', port: server.address().port, token: 'tok' }));
+    const sent = (cmd) => fakeLive.seen.filter((r) => r.cmd === cmd).at(-1);
+
+    const t = (await call('live_terrain', { size: 150, island: true, water_level: 0, palette: 'island', flat_radius: 14, flat_height: 2, seed: 4 })).body.terrain;
+    assert.equal(t.size, 150);
+    assert.equal(sent('terrain').args.island, true);
+    assert.equal(sent('terrain').args.flat_height, 2);
+    assert.equal(sent('terrain').args.palette, 'island');
+    for (const bad of [{ size: 1 }, { size: 99999 }, { resolution: 4 }, { resolution: 9.5 }, { palette: 'lava' }, { name: '' }, { water_level: 'high' }, { size: true }]) {
+      assert.equal((await call('live_terrain', bad)).isError, true, JSON.stringify(bad));
+    }
+
+    const sc = (await call('live_scatter', { sources: ['Tree_Trunk'], count: 70, seed: 7, max_slope_deg: 28, min_distance: 4.5, min_height: 0.8, avoid: ['House_Walls'], avoid_margin: 3,
+      area: [0, 0, 40], collection: 'Trees', hide_source: true })).body.scatter;
+    assert.equal(sc.placed, 70);
+    const a = sent('scatter').args;
+    assert.deepEqual([a.sources, a.avoid, a.area, a.collection, a.hide_source, a.random_rotation], [['Tree_Trunk'], ['House_Walls'], [0, 0, 40], 'Trees', true, true]);
+    assert.equal('target' in a, false, 'the add-on defaults the target to Terrain');
+    for (const bad of [{ sources: [] }, { sources: 'Tree' }, { sources: ['a'], count: 0 }, { sources: ['a'], count: 5000 }, { sources: ['a'], max_slope_deg: 120 }, { sources: ['a'], area: [0, 0] },
+      { sources: ['a'], area: [0, 0, -3] }, { sources: ['a'], avoid: [1] }, { sources: ['a'], align_to_normal: 2 }, { sources: ['a'], target: 5 }, { sources: Array.from({ length: 51 }, (_, i) => `o${i}`) }]) {
+      assert.equal((await call('live_scatter', bad)).isError, true, JSON.stringify(bad));
+    }
+    assert.equal((await call('live_scatter', {})).isError, true);
+
+    assert.equal((await call('live_snap_to_ground', { objects: ['House_Walls'], target: 'Terrain', offset: -0.15 })).body.result.snapped[0].name, 'House_Walls');
+    assert.equal(sent('snap_to_ground').args.offset, -0.15);
+    for (const bad of [{ objects: [] }, { objects: ['a'], offset: 500 }, { objects: ['a'], target: 3 }]) assert.equal((await call('live_snap_to_ground', bad)).isError, true, JSON.stringify(bad));
+
+    assert.equal((await call('live_lighting', { preset: 'golden_hour', strength: 1.5 })).body.lighting.preset, 'golden_hour');
+    assert.equal(sent('lighting').args.strength, 1.5);
+    for (const bad of [{ preset: 'disco' }, {}, { preset: 'night', strength: 50 }, { preset: 'night', strength: 0 }]) assert.equal((await call('live_lighting', bad)).isError, true, JSON.stringify(bad));
+
+    const cam = (await call('live_camera_frame', { subjects: ['Trees', 'House_Walls'], shot: 'wide', focal_length: 35, thirds: true, depth_of_field: true })).body.camera;
+    assert.equal(cam.shot, 'wide');
+    assert.deepEqual([sent('camera_frame').args.subjects, sent('camera_frame').args.thirds, sent('camera_frame').args.reuse], [['Trees', 'House_Walls'], true, true]);
+    assert.equal((await call('live_camera_frame', {})).body.camera.shot, 'hero', 'default shot');
+    for (const bad of [{ shot: 'sideways' }, { focal_length: 1 }, { margin: 9 }, { subjects: 'all' }]) assert.equal((await call('live_camera_frame', bad)).isError, true, JSON.stringify(bad));
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(bridgeFile, { force: true });

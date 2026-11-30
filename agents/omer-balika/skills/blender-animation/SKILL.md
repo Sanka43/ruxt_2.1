@@ -5,8 +5,19 @@ description: Rig a character with Rigify and animate it (keyframes, walk cycle, 
 
 # Rigging and animating (checked on Blender 5.3)
 
+## Fast path with tools (use this first)
+1. Build the body to the metarig joints (`live_metarig_joints`, see `blender-human`), apply its modifiers, make sure it is ONE mesh named clearly (for example `Body`).
+2. `live_rig_human(body: "Body")` fits Rigify, generates the rig (`rig`) and binds the mesh. Read `warnings`; `deform_test_vertices_moved` should be in the hundreds and `unweighted_vertices` 0.
+3. `live_animate(preset: "walk" | "idle" | "wave")` keys the controls (walk and idle loop). Options: `frames`, `strength`, `forward`.
+4. Check the motion: `live_filmstrip(frames: [1, 7, 13, 19], view: "right")` for a walk, `view: "front"` for a wave.
+5. Show it: `live_playblast` makes an MP4 the user plays in the RuXt panel; `live_play` plays the timeline in the user's Blender; `live_set_frame` shows one frame.
+6. Customise afterwards with your own keyframes in `live_run_script` (the manual section below), then `live_playblast` again. `live_animation_info` lists what is animated.
+7. Save (`live_save`) after the rig and after the animation.
+
+## Manual way (custom rigs, non-human things, refinements)
+
 ## Rig a human (Rigify, auto weights)
-1. The character must be ONE mesh (see `blender-human`), standing at z = 0, arms out in a T/A pose, in Object Mode, with scale applied.
+1. The character must be ONE mesh (see `blender-human`), standing at z = 0 in the metarig's A-pose, in Object Mode, with scale applied.
 2. Enable Rigify: `bpy.ops.preferences.addon_enable(module="rigify")`.
 3. Add the human metarig: `bpy.ops.object.armature_human_metarig_add()`. Scale it so its height matches the body (`meta.scale = (body.dimensions.z / meta.dimensions.z,) * 3`), apply the scale, and move/rotate bones in Edit Mode only if joints are far off (elbow and knee positions matter most).
 4. Generate the control rig: select the metarig, make it active, `bpy.ops.pose.rigify_generate()` (about 6 seconds). It creates an object named `rig`.

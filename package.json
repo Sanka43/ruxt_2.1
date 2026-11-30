@@ -1,7 +1,7 @@
 {
   "name": "ruxt-desktop",
   "version": "2.2.0",
-  "description": "RuXt 2.1 - Zero-Config AI Agent Desktop Platform",
+  "description": "RuXt AI Studio - Zero-Config AI Agent Desktop Platform",
   "author": "Sanka43 <108788281+Sanka43@users.noreply.github.com>",
   "main": "electron/main.cjs",
   "type": "module",

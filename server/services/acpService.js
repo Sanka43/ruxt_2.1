@@ -213,7 +213,7 @@ class AcpEngine {
   hasOsLogin() {
     if (process.platform !== 'win32') return null;
     const now = Date.now();
-    if (this.osLoginCache && now - this.osLoginCache.at < 4000) return this.osLoginCache.value;
+    if (this.osLoginCache && now - this.osLoginCache.at < 30000) return this.osLoginCache.value;
     let value = false;
     try {
       const out = execFileSync(this.cmdkeyPath(), [`/list:${this.osCredentialTarget}`], { timeout: 4000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });

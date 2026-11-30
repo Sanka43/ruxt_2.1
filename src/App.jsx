@@ -683,6 +683,10 @@ export default function App() {
 
   // Floating Modern Input & Tooling States (Matching RuXt Assistant Design)
   const [isTurboEnabled, setIsTurboEnabled] = useState(false);
+  const [isBrainMenuOpen, setIsBrainMenuOpen] = useState(false);
+  const [brainStatus, setBrainStatus] = useState([]);
+  const [liveSessionId, setLiveSessionId] = useState(null);
+  const [liveStatus, setLiveStatus] = useState(null);
   const [selectedWorkspaceName, setSelectedWorkspaceName] = useState('Primary Workspace');
   const [selectedProjectName, setSelectedProjectName] = useState('All Projects');
   const [isWorkspaceDropdownOpen, setIsWorkspaceDropdownOpen] = useState(false);
@@ -1502,6 +1506,8 @@ export default function App() {
       } catch (_) {}
     }
 
+    setLiveSessionId(currentSession.id);
+    setLiveStatus(null);
     const tempUserMsg = {
       id: 'temp-' + Date.now(),
       session_id: currentSession.id,
@@ -1518,7 +1524,8 @@ export default function App() {
         signal: abortController.signal,
         body: JSON.stringify({ 
           content: userText,
-          providerOverride: settings.active_provider,
+          providerOverride: settings[`agent_brain_${currentSession.agent_id || 'ruxt'}`] || settings.active_provider,
+          modelOverride: settings[`agent_model_${currentSession.agent_id || 'ruxt'}`] || undefined,
           turbo: isTurboEnabled
         })
       });
@@ -2361,7 +2368,80 @@ export default function App() {
     claude: 'Anthropic Claude',
     openai: 'OpenAI / Codex',
     ollama: 'Local Ollama (Offline)',
-    custom: 'Custom LLM Server'
+    custom: 'Custom LLM Server',
+    'claude-cli': 'Claude Code CLI',
+    'codex-cli': 'Codex CLI',
+    cursor: 'Cursor Agent CLI'
+  };
+
+  // Brains the composer can switch between: only providers that are READY on this PC, each with its own models
+  const MODEL_CATALOG = {
+    antigravity: [['flash', 'Gemini Flash'], ['pro', 'Gemini Pro'], ['flash_lite', 'Flash Lite']],
+    'claude-cli': [['', 'Default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']],
+    claude: [['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']],
+    'codex-cli': [['', 'Default']],
+    openai: [['gpt-4o-mini', 'GPT-4o mini'], ['gpt-4o', 'GPT-4o']],
+    gemini: [['gemini-2.0-flash', '2.0 Flash'], ['gemini-2.5-flash', '2.5 Flash'], ['gemini-2.5-pro', '2.5 Pro']],
+    cursor: [['', 'Default']],
+    ollama: [['', 'Installed model']]
+  };
+  const BRAIN_HINTS = {
+    antigravity: 'Coding / local IDE engine',
+    'claude-cli': 'Signed-in Claude Code (Blender / MCP tools)',
+    claude: 'Anthropic API key',
+    'codex-cli': 'Signed-in Codex',
+    openai: 'OpenAI API key',
+    gemini: 'Google Gemini API',
+    cursor: 'Cursor Agent',
+    ollama: 'Local / offline'
+  };
+  const BRAIN_LABELS = { antigravity: 'Antigravity', 'claude-cli': 'Claude CLI', claude: 'Claude API', 'codex-cli': 'Codex CLI', openai: 'OpenAI API', gemini: 'Gemini', cursor: 'Cursor CLI', ollama: 'Ollama' };
+  const readyBrains = useMemo(() => {
+    const out = [];
+    for (const p of brainStatus) {
+      if (p.status === 'signed_out') continue;
+      let id = p.id;
+      if (p.id === 'claude' && p.type === 'cli') id = 'claude-cli';
+      if (p.id === 'openai' && p.type === 'cli') id = 'codex-cli';
+      if (MODEL_CATALOG[id]) out.push(id);
+    }
+    return out;
+  }, [brainStatus]);
+  const chatAgentSlug = activeSession?.agent_id || 'ruxt';
+  const agentBrainOverride = settings[`agent_brain_${chatAgentSlug}`] || '';
+  const agentModelOverride = settings[`agent_model_${chatAgentSlug}`] || '';
+  const effectiveBrain = agentBrainOverride || settings.active_provider || 'antigravity';
+  const effectiveModelLabel = (MODEL_CATALOG[effectiveBrain] || []).find(m => m[0] === agentModelOverride)?.[1];
+  const effectiveBrainLabel = `${BRAIN_LABELS[effectiveBrain] || PROVIDER_NAMES[effectiveBrain] || effectiveBrain}${effectiveModelLabel && agentModelOverride ? ` · ${effectiveModelLabel}` : ''}`;
+  // Poll the server for what the running turn is doing (thinking / working + tokens)
+  useEffect(() => {
+    if (!loadingMessage || !liveSessionId) { setLiveStatus(null); return undefined; }
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const r = await fetch(`/api/chat/sessions/${liveSessionId}/live`);
+        const d = await r.json();
+        if (!stopped && d?.live) setLiveStatus(d.live);
+      } catch (_) {}
+    };
+    tick();
+    const t = setInterval(tick, 700);
+    return () => { stopped = true; clearInterval(t); };
+  }, [loadingMessage, liveSessionId]);
+  const fmtTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
+  const fmtSecs = (ms) => { const sec = Math.max(0, Math.round((ms || 0) / 1000)); return sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`; };
+  const openBrainMenu = () => {
+    setIsBrainMenuOpen(o => !o);
+    fetchSafeJson('/api/settings/providers-status').then(d => { if (d?.ready) setBrainStatus(d.ready); }).catch(() => {});
+  };
+  const handlePickBrain = (id, model, forAgent) => {
+    setIsBrainMenuOpen(false);
+    if (forAgent) {
+      handleSaveSetting(`agent_brain_${chatAgentSlug}`, id);
+      handleSaveSetting(`agent_model_${chatAgentSlug}`, model || '');
+    } else {
+      handleSaveSetting('active_provider', id);
+    }
   };
 
   return (
@@ -3627,6 +3707,11 @@ export default function App() {
                                       </>
                                     )}
                                   </button>
+                                  {meta?.usage && (
+                                    <span className="ml-2 text-[11px] text-slate-400 tabular-nums" title={meta.usage.estimated ? 'Estimated token count' : 'Reported by the provider'}>
+                                      ↑ {meta.usage.estimated ? '~' : ''}{fmtTokens(meta.usage.in)} · ↓ {meta.usage.estimated ? '~' : ''}{fmtTokens(meta.usage.out)} tokens · {fmtSecs(meta.usage.ms)}{meta.usage.tools ? ` · ${meta.usage.tools} tool call${meta.usage.tools > 1 ? 's' : ''}` : ''}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
@@ -3671,9 +3756,39 @@ export default function App() {
                               <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 animate-bounce" style={{ animationDelay: '300ms' }} />
                             </span>
                             <span className="font-medium text-slate-600 dark:text-slate-300">
-                              {currentChatAgent ? `${currentChatAgent.name} is thinking...` : `Reasoning via ${PROVIDER_NAMES[settings.active_provider] || 'AI'}...`}
+                              {liveStatus
+                                ? `${currentChatAgent ? currentChatAgent.name : 'RuXt'} · ${liveStatus.label}…`
+                                : (currentChatAgent ? `${currentChatAgent.name} is thinking...` : `Reasoning via ${PROVIDER_NAMES[effectiveBrain] || 'AI'}...`)}
                             </span>
                           </div>
+                          {liveStatus && (
+                            <div className="pl-0.5 pb-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400 tabular-nums">
+                                <span className={`inline-flex items-center gap-1 font-semibold ${liveStatus.phase === 'working' ? 'text-amber-500' : 'text-slate-500 dark:text-slate-300'}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${liveStatus.phase === 'working' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                                  {liveStatus.phase === 'working' ? 'Working' : liveStatus.phase === 'writing' ? 'Writing' : 'Thinking'}
+                                </span>
+                                <span title={liveStatus.estimated ? 'Estimated until the provider reports real usage' : 'Reported by the provider'}>
+                                  ↑ {liveStatus.estimated ? '~' : ''}{fmtTokens(liveStatus.tokensIn)} in · ↓ {liveStatus.estimated ? '~' : ''}{fmtTokens(liveStatus.tokensOut)} out
+                                </span>
+                                <span>{fmtSecs(liveStatus.elapsedMs)}</span>
+                                {liveStatus.model && <span className="truncate max-w-[140px]">{liveStatus.model}</span>}
+                              </div>
+                              {(liveStatus.steps || []).length > 0 && (
+                                <div className="flex flex-col gap-0.5 text-[11px]">
+                                  {(liveStatus.steps || []).slice(-4).map(st => (
+                                    <div key={st.id} className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                                      <span className={st.status === 'running' ? 'text-amber-500 animate-pulse' : st.status === 'error' ? 'text-rose-500' : 'text-emerald-500'}>
+                                        {st.status === 'running' ? '●' : st.status === 'error' ? '✕' : '✓'}
+                                      </span>
+                                      <span className="font-mono truncate max-w-[260px]">{st.tool}</span>
+                                      {st.ms != null && <span className="text-slate-400">{fmtSecs(st.ms)}</span>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -3700,17 +3815,17 @@ export default function App() {
 
                 {/* Active Engine Paused / Disconnected Warning Alert */}
                 {(() => {
-                  const currentStatus = settings[`engine_status_${settings.active_provider || 'antigravity'}`] || 'connected';
+                  const currentStatus = settings[`engine_status_${effectiveBrain}`] || 'connected';
                   if (currentStatus === 'paused') {
                     return (
                       <div className="mx-4 mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between text-xs text-amber-800 dark:text-amber-200">
                         <div className="flex items-center gap-2">
                           <Pause className="w-4 h-4 text-amber-500 shrink-0" />
-                          <span><strong>{PROVIDER_NAMES[settings.active_provider] || 'Selected Engine'}</strong> is currently <strong>PAUSED</strong>.</span>
+                          <span><strong>{PROVIDER_NAMES[effectiveBrain] || 'Selected Engine'}</strong> is currently <strong>PAUSED</strong>.</span>
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleSaveSetting(`engine_status_${settings.active_provider || 'antigravity'}`, 'connected')}
+                          onClick={() => handleSaveSetting(`engine_status_${effectiveBrain}`, 'connected')}
                           className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-medium text-[11px] transition shadow-xs cursor-pointer"
                         >
                           Resume
@@ -3723,11 +3838,11 @@ export default function App() {
                       <div className="mx-4 mt-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between text-xs text-rose-800 dark:text-rose-200">
                         <div className="flex items-center gap-2">
                           <PowerOff className="w-4 h-4 text-rose-500 shrink-0" />
-                          <span><strong>{PROVIDER_NAMES[settings.active_provider] || 'Selected Engine'}</strong> is <strong>DISCONNECTED</strong>.</span>
+                          <span><strong>{PROVIDER_NAMES[effectiveBrain] || 'Selected Engine'}</strong> is <strong>DISCONNECTED</strong>.</span>
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleSaveSetting(`engine_status_${settings.active_provider || 'antigravity'}`, 'connected')}
+                          onClick={() => handleSaveSetting(`engine_status_${effectiveBrain}`, 'connected')}
                           className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] transition shadow-xs cursor-pointer"
                         >
                           Connect
@@ -3930,6 +4045,76 @@ export default function App() {
                       {/* Right Controls: Turbo Toggle + Mic Voice Dictation + Minimalist Send Button */}
                       <div className="flex items-center gap-1.5">
                         
+                        {/* Brain picker: ready providers, each with its own models */}
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={openBrainMenu}
+                            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer border bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300 hover:text-slate-900 border-slate-200/60 dark:border-slate-800"
+                            title={`Active brain for ${currentChatAgent?.name || 'this chat'}`}
+                          >
+                            <Cpu className="w-3 h-3" />
+                            <span>{effectiveBrainLabel}{agentBrainOverride ? ' •' : ''}</span>
+                            <ChevronDown className="w-3 h-3" />
+                          </button>
+                          {isBrainMenuOpen && (
+                            <>
+                              <div className="fixed inset-0 z-40" onClick={() => setIsBrainMenuOpen(false)} />
+                              <div className="absolute bottom-full right-0 mb-2 w-80 max-h-96 overflow-y-auto z-50 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-1.5 text-left">
+                                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  Ready models for {currentChatAgent?.name || 'this chat'}
+                                </div>
+                                {agentBrainOverride && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePickBrain('', '', true)}
+                                    className="w-full text-left px-2 py-1.5 rounded-lg text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    ↺ Use global default ({BRAIN_LABELS[settings.active_provider] || settings.active_provider})
+                                  </button>
+                                )}
+                                {readyBrains.length === 0 && (
+                                  <div className="px-2 py-3 text-xs text-slate-400">No ready brains detected. Connect one in Settings.</div>
+                                )}
+                                {readyBrains.map(id => (
+                                  <div key={id} className="px-2 py-1.5 border-t border-slate-100 dark:border-slate-800 first:border-t-0">
+                                    <div className="flex items-center justify-between">
+                                      <div>
+                                        <div className="text-xs font-bold">{BRAIN_LABELS[id]}</div>
+                                        <div className="text-[10px] text-slate-400">{BRAIN_HINTS[id]}</div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePickBrain(id, '', false)}
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${settings.active_provider === id ? 'text-emerald-600 border-emerald-500/40' : 'text-slate-400 hover:text-slate-700 border-slate-200 dark:border-slate-700'}`}
+                                        title="Set as the default brain for ALL agents"
+                                      >
+                                        {settings.active_provider === id ? 'DEFAULT' : 'ALL'}
+                                      </button>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                      {MODEL_CATALOG[id].map(([mid, mlabel]) => {
+                                        const selected = effectiveBrain === id && (agentModelOverride || '') === mid;
+                                        return (
+                                          <button
+                                            key={mid || 'default'}
+                                            type="button"
+                                            onClick={() => handlePickBrain(id, mid, true)}
+                                            className={`px-2 py-0.5 rounded-full text-[11px] border cursor-pointer ${selected ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-semibold' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500/50'}`}
+                                            title="Use for this agent only"
+                                          >
+                                            {selected && <Check className="w-3 h-3 inline mr-0.5" />}{mlabel}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+
                         {/* Turbo Toggle Pill */}
                         <button
                           type="button"

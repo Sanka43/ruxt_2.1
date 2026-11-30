@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { acpService } from './acpService.js';
 import { findClaudeCli, runClaudePrompt } from './claudeCli.js';
+import { setPhase, addUsage, toolStart, toolEnd } from './liveRun.js';
 import { CLI_PROVIDERS, findCli, runPrompt as runCliPrompt } from './cliBridge.js';
 import { mcpClientManager } from './mcpClientManager.js';
 import { runOpenAIToolLoop, runClaudeToolLoop, runGeminiToolLoop, summarizeToolEvents } from './toolLoops.js';
@@ -91,6 +92,31 @@ export async function generateAIResponse({
           });
         }
         throw new Error('Google Gemini API Key is missing and local Antigravity is paused or disconnected.');
+
+      case 'claude-cli':
+        // Signed-in Claude Code CLI only (no API key): supports the agent's MCP servers
+        return await callClaude({
+          apiKey: '',
+          model,
+          systemPrompt,
+          userMessage,
+          history,
+          images,
+          mcpTools,
+          agentSlug
+        });
+
+      case 'codex-cli':
+        return await callOpenAI({
+          apiKey: '',
+          model,
+          systemPrompt,
+          userMessage,
+          history,
+          images,
+          mcpTools,
+          agentSlug
+        });
 
       case 'claude':
       case 'anthropic':
@@ -355,6 +381,25 @@ async function callGemini({ apiKey, model, systemPrompt, userMessage, history, i
   throw new Error('Google Gemini API Key is not configured and local Antigravity engine was unreachable.');
 }
 
+// Maps Claude CLI stream-json events onto the live chat status (tool calls + real token usage)
+function liveClaudeEvents() {
+  const open = new Map();
+  return (evt) => {
+    if (evt.type === 'assistant') {
+      const u = evt.message?.usage;
+      if (u) addUsage((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), u.output_tokens || 0);
+      for (const b of evt.message?.content || []) {
+        if (b.type === 'tool_use') open.set(b.id, toolStart(String(b.name || 'tool').replace(/^mcp__[^_]+(?:_[^_]+)*__/, '')));
+        else if (b.type === 'text') setPhase('writing');
+      }
+    } else if (evt.type === 'user') {
+      for (const b of evt.message?.content || []) {
+        if (b.type === 'tool_result' && open.has(b.tool_use_id)) { toolEnd(open.get(b.tool_use_id), !b.is_error); open.delete(b.tool_use_id); }
+      }
+    }
+  };
+}
+
 // 2. Anthropic Claude (API or Claude CLI fallback)
 async function callClaude({ apiKey, model, systemPrompt, userMessage, history, images = [], mcpTools = [], agentSlug = null }) {
   // If API key is provided, use Anthropic Messages API
@@ -413,7 +458,8 @@ async function callClaude({ apiKey, model, systemPrompt, userMessage, history, i
       const promptCombined = `${systemPrompt}\n\nUser Question:\n${userMessage}`;
       // Tool agents (Omer/Blender): attach their MCP servers to the CLI; long timeout since builds take minutes
       const mcp = agentSlug && agentSlug !== 'ruxt' ? mcpClientManager.getClaudeCliMcpConfig(agentSlug) : null;
-      const output = await runClaudePrompt(claudeBin, promptCombined, mcp ? { mcp, timeoutMs: 600000 } : {});
+      const cliModel = /^(sonnet|opus|haiku|claude-[\w.\-[\]]+)$/.test(model || '') ? model : null;
+      const output = await runClaudePrompt(claudeBin, promptCombined, { ...(mcp ? { mcp, timeoutMs: 600000 } : {}), ...(cliModel ? { model: cliModel } : {}), onEvent: liveClaudeEvents() });
       return {
         content: output,
         provider: 'claude-cli',

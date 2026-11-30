@@ -1,3 +1,4 @@
+import { toolStart, toolEnd } from './liveRun.js';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
@@ -183,6 +184,18 @@ function audit(agentSlug, tool, args, outcome) {
  * @returns {{ text: string, isError: boolean, denied?: boolean }}
  */
 export async function executeAgentTool(agentSlug, tool, args = {}) {
+  const liveStep = toolStart(tool);
+  try {
+    const out = await executeAgentToolInner(agentSlug, tool, args);
+    toolEnd(liveStep, !out?.isError);
+    return out;
+  } catch (err) {
+    toolEnd(liveStep, false);
+    throw err;
+  }
+}
+
+async function executeAgentToolInner(agentSlug, tool, args = {}) {
   const started = Date.now();
   const policy = getToolPolicy(agentSlug, tool);
 

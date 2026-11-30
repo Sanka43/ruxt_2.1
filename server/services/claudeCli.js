@@ -223,7 +223,19 @@ export function testClaudeCli(bin, { timeoutMs = 90000 } = {}) {
     }
     let out = '', err = '';
     const timer = setTimeout(() => { try { child.kill(); } catch (_) {} resolve({ ok: false, error: `No answer within ${Math.round(timeoutMs / 1000)}s.` }); }, timeoutMs);
-    child.stdout.on('data', c => { out += c; });
+    let streamBuf = '', streamText = '', finalText = null, finalError = null;
+    const handleLine = (line) => {
+      let evt; try { evt = JSON.parse(line); } catch (_) { return; }
+      if (evt.type === 'assistant') for (const b of evt.message?.content || []) if (b.type === 'text') streamText += (streamText ? '\n' : '') + b.text;
+      if (evt.type === 'result') { if (evt.is_error) finalError = evt.result || 'Claude CLI error'; else finalText = evt.result; }
+      try { onEvent(evt); } catch (_) {}
+    };
+    child.stdout.on('data', c => {
+      if (!onEvent) { out += c; return; }
+      streamBuf += c;
+      let nl;
+      while ((nl = streamBuf.indexOf('\n')) >= 0) { const line = streamBuf.slice(0, nl).trim(); streamBuf = streamBuf.slice(nl + 1); if (line) handleLine(line); }
+    });
     child.stderr.on('data', c => { err += c; });
     child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, error: e.message }); });
     child.on('close', (code) => {
@@ -248,11 +260,13 @@ export async function updateClaudeCli(bin) {
  * With `mcp` ({ config, allowedTools }) the agent's MCP servers are attached and ONLY those tools are allowed,
  * so an agent like Omer can drive Blender through the signed-in CLI.
  */
-export function runClaudePrompt(bin, prompt, { timeoutMs = 120000, mcp = null } = {}) {
+export function runClaudePrompt(bin, prompt, { timeoutMs = 120000, mcp = null, model = null, onEvent = null } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     let cfgFile = null;
     const args = ['-p', '--no-session-persistence'];
+    if (onEvent) args.push('--verbose', '--output-format', 'stream-json');
+    if (model && /^[\w.\-[\]]+$/.test(model)) args.push('--model', model);
     if (mcp?.allowedTools?.length) {
       cfgFile = path.join(os.tmpdir(), `ruxt-mcp-${process.pid}-${Date.now()}.json`);
       fs.writeFileSync(cfgFile, JSON.stringify(mcp.config));
@@ -264,12 +278,30 @@ export function runClaudePrompt(bin, prompt, { timeoutMs = 120000, mcp = null } 
     } catch (e) { cleanup(); return reject(e); }
     let out = '', err = '';
     const timer = setTimeout(() => { try { child.kill(); } catch (_) {} cleanup(); reject(new Error('Claude CLI timed out')); }, timeoutMs);
-    child.stdout.on('data', c => { out += c; });
+    // stream-json mode: one JSON event per line (tool calls, real token usage, final result)
+    let streamBuf = '', streamText = '', finalText = null, finalError = null;
+    const handleLine = (line) => {
+      let evt; try { evt = JSON.parse(line); } catch (_) { return; }
+      if (evt.type === 'assistant') for (const b of evt.message?.content || []) if (b.type === 'text') streamText += (streamText ? '\n' : '') + b.text;
+      if (evt.type === 'result') { if (evt.is_error) finalError = evt.result || 'Claude CLI error'; else finalText = evt.result; }
+      try { onEvent(evt); } catch (_) {}
+    };
+    child.stdout.on('data', c => {
+      if (!onEvent) { out += c; return; }
+      streamBuf += c;
+      let nl;
+      while ((nl = streamBuf.indexOf('\n')) >= 0) { const line = streamBuf.slice(0, nl).trim(); streamBuf = streamBuf.slice(nl + 1); if (line) handleLine(line); }
+    });
     child.stderr.on('data', c => { err += c; });
     child.on('error', (e) => { clearTimeout(timer); cleanup(); reject(e); });
     child.on('close', (code) => {
       clearTimeout(timer);
       cleanup();
+      if (onEvent) {
+        if (streamBuf.trim()) handleLine(streamBuf.trim());
+        if (finalError) return reject(new Error(String(finalError).slice(0, 300)));
+        out = (finalText ?? streamText) || '';
+      }
       if (code === 0 && out.trim()) resolve(out.trim());
       else reject(new Error((err.trim() || out.trim() || `Claude CLI exited with code ${code}`).slice(0, 300)));
     });

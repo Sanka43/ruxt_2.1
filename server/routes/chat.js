@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateAIResponse } from '../services/aiProvider.js';
+import { runLive, finishLive, getLive, estimateTokens } from '../services/liveRun.js';
 import { handleOrchestratedConversation, conductBoardroomMeeting } from '../services/orchestrator.js';
 import { 
   synthesizeTaskPlanAndScript, 
@@ -161,6 +162,11 @@ router.delete('/sessions/:id', (req, res) => {
 
 // Active session abort controllers map for stop/cancellation
 const activeSessionAbortControllers = new Map();
+
+// Live status (thinking / working + tokens) of the turn running in a session
+router.get('/sessions/:id/live', (req, res) => {
+  res.json({ success: true, live: getLive(req.params.id) });
+});
 
 // Stop active generation for a session
 router.post('/sessions/:id/stop', (req, res) => {
@@ -359,7 +365,7 @@ ${systemPrompt}`;
     }
 
     const activeProvider = providerOverride || settings.active_provider || 'antigravity';
-    const activeModel = modelOverride || settings[`${activeProvider}_model`] || (activeProvider === 'antigravity' ? 'flash' : 'gemini-2.0-flash');
+    const activeModel = modelOverride || settings[`${activeProvider}_model`] || (activeProvider === 'antigravity' ? 'flash' : (activeProvider === 'claude-cli' || activeProvider === 'codex-cli') ? '' : 'gemini-2.0-flash');
 
     let replyContent = '';
     let usedProvider = activeProvider;
@@ -519,7 +525,8 @@ Deliver an authentic executive briefing: summarize the consensus decision reache
     // 100% Real-Time Dynamic AI Generation (Zero Hardcoding) via activeProvider
     try {
       const convTitle = session?.title || 'Chat';
-      result = await generateAIResponse({
+      const estIn = estimateTokens(systemPrompt) + estimateTokens(content) + history.reduce((n, m) => n + estimateTokens(m.content), 0);
+      result = await runLive(sessionId, { provider: activeProvider, model: activeModel, estimatedIn: estIn }, () => generateAIResponse({
         provider: activeProvider,
           model: activeModel,
           systemPrompt,
@@ -532,7 +539,7 @@ Deliver an authentic executive briefing: summarize the consensus decision reache
           agentRole,
           existingConversationId: session?.antigravity_conversation_id,
           projectCwd: process.cwd()
-        });
+        }));
 
         replyContent = result.content;
         usedProvider = result.provider;
@@ -557,7 +564,10 @@ Deliver an authentic executive briefing: summarize the consensus decision reache
       workflowState,
       desktopAction,
       boardroom: boardroomData,
-      mcpEvents
+      mcpEvents,
+      usage: finishLive(sessionId, replyContent),
+      provider: usedProvider,
+      model: usedModel
     });
 
     db.prepare(`

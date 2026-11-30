@@ -279,7 +279,7 @@ export default function SettingsView({
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const timer = setTimeout(() => ctrl.abort(), 30000);
       try {
         const res = await fetch('/api/settings/providers-status', { signal: ctrl.signal });
         const data = await res.json();
@@ -290,7 +290,7 @@ export default function SettingsView({
         }
         lastErr = data.error || `Scan failed (HTTP ${res.status})`;
       } catch (e) {
-        lastErr = e.name === 'AbortError' ? 'Scan timed out after 15s' : e.message;
+        lastErr = e.name === 'AbortError' ? 'Scan timed out after 30s' : e.message;
       } finally {
         clearTimeout(timer);
       }

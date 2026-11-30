@@ -1,4 +1,5 @@
 import { mcpClientManager } from './mcpClientManager.js';
+import { setPhase, addProviderUsage } from './liveRun.js';
 import { executeAgentTool, getMaxToolSteps } from './agentTools.js';
 import { claudeToolResult, openAIImageMessage, geminiImageParts, pruneOldImages, stripAllImages, hasImages } from './toolImages.js';
 
@@ -46,10 +47,12 @@ export async function runOpenAIToolLoop({ url, headers = {}, model, messages, mc
     const body = { model, messages };
     if (tools && !lastChance) body.tools = tools;
 
+    setPhase('thinking');
     const res = await postWithImageFallback(url, headers, body, messages);
     if (!res.ok) throw providerError(label, res.status, await res.text(), mcpEvents.length);
     const data = await res.json();
     usage = data.usage || usage;
+    addProviderUsage(data.usage);
     const msg = data.choices?.[0]?.message || {};
     const calls = lastChance ? [] : (msg.tool_calls || []);
     if (!calls.length) return { content: msg.content || '', usage, mcpEvents };
@@ -85,10 +88,12 @@ export async function runClaudeToolLoop({ apiKey, model, system, messages, mcpTo
     const body = { model, max_tokens: maxTokens, system, messages };
     if (tools && !lastChance) body.tools = tools;
 
+    setPhase('thinking');
     const res = await postWithImageFallback('https://api.anthropic.com/v1/messages', headers, body, messages);
     if (!res.ok) throw providerError('Claude API', res.status, await res.text(), mcpEvents.length);
     const data = await res.json();
     usage = data.usage || usage;
+    addProviderUsage(data.usage);
     const toolUses = lastChance ? [] : (data.content || []).filter((c) => c.type === 'tool_use');
     if (!toolUses.length) {
       return { content: (data.content || []).map((c) => c.text || '').join('\n'), usage, mcpEvents };
@@ -124,6 +129,7 @@ export async function runGeminiToolLoop({ apiKey, model, systemPrompt, contents,
     const body = { systemInstruction: { parts: [{ text: systemPrompt }] }, contents };
     if (tools && !lastChance) body.tools = tools;
 
+    setPhase('thinking');
     const res = await postWithImageFallback(url, headers, body, contents);
     if (!res.ok) {
       const text = await res.text();
@@ -133,6 +139,7 @@ export async function runGeminiToolLoop({ apiKey, model, systemPrompt, contents,
     }
     const data = await res.json();
     usage = data.usageMetadata || usage;
+    addProviderUsage(data.usageMetadata);
     const candidate = data.candidates?.[0];
     const parts = candidate?.content?.parts || [];
     const calls = lastChance ? [] : parts.filter((p) => p.functionCall);

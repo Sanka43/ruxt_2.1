@@ -809,7 +809,8 @@ export default function AgentsSection({
         )}
 
         {/* Specialist Agents Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-3.5">
+        {/* auto-fill by container width: this lives in a modal, so viewport breakpoints made the cards far too narrow */}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 sm:gap-3.5">
           {specialistAgents.map((agent) => {
             const category = agent.manifest?.category || agent.category || 'Engineering';
             const roleText = (agent.role || category).toUpperCase();

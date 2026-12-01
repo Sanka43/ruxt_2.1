@@ -8,7 +8,8 @@ import { sha256, describePermissions } from '../services/packageMeta.js';
 import { validateAgentManifest } from '../services/manifestValidator.js';
 import db from '../db.js';
 import { invalidateAgentsCache } from './agents.js';
-import { loadRemoteCatalog, downloadRemotePackage, assertRemotePackageSafe } from '../services/remoteCatalog.js';
+import { loadRemoteCatalog, downloadRemotePackage, assertRemotePackageSafe, MAX_BUNDLE_BYTES } from '../services/remoteCatalog.js';
+import { readBundle, stageMembers, commitStaged, createStagingStore, makeWorkDir } from '../services/teamInstall.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -430,6 +431,146 @@ router.post('/install', async (req, res) => {
     console.error('Install error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// 3b. Teams: install a whole team (.ruxtteam bundle) at once. Preview first, then confirm; all members or none.
+const teamStaging = createStagingStore();
+
+function describeTeamMembers(team, staged, skipped) {
+  const access = Object.fromEntries(staged.map((r) => [r.slug, r.access.summary]));
+  return team.members.map((m) => ({
+    slug: m.slug, name: m.name, role: m.role, version: m.version, isLead: m.slug === team.lead,
+    status: skipped.includes(m.slug) ? 'installed' : 'install',
+    access: access[m.slug] || []
+  }));
+}
+
+// Teams in the remote catalog, with how many of their agents are already installed
+router.get('/teams', async (req, res) => {
+  try {
+    const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile, force: req.query.refresh === '1' });
+    const bySlug = Object.fromEntries(remote.agents.map((a) => [a.slug, a]));
+    const teams = remote.teams.map((t) => {
+      const members = t.members.map((slug) => ({
+        slug, name: bySlug[slug]?.name || slug, role: bySlug[slug]?.role || '', version: bySlug[slug]?.version || '',
+        installed: isAgentInstalled(slug)
+      }));
+      return {
+        id: t.id, name: t.name, description: t.description, lead: t.lead, count: t.count, permissions: t.permissions, members,
+        installedCount: members.filter((m) => m.installed).length
+      };
+    });
+    res.json({ success: true, teams, remoteCatalog: { source: remote.source, error: remote.error || null } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/team-preview', async (req, res) => {
+  const workDir = makeWorkDir();
+  let keep = false;
+  try {
+    const { teamId, fileBase64 } = req.body || {};
+    let bundleFile = path.join(workDir, 'bundle.ruxtteam');
+    let expectedSha = {};
+    let source = 'file';
+
+    if (teamId) {
+      if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(String(teamId))) return res.status(400).json({ success: false, error: 'Invalid team id' });
+      const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile });
+      const entry = remote.teams.find((t) => t.id === teamId);
+      if (!entry) return res.status(404).json({ success: false, error: 'Team not found in the catalog' });
+      try {
+        await downloadRemotePackage(entry, bundleFile, { maxBytes: MAX_BUNDLE_BYTES });
+      } catch (dlErr) {
+        return res.status(502).json({ success: false, error: `Download failed: ${dlErr.message}` });
+      }
+      expectedSha = Object.fromEntries(remote.agents.map((a) => [a.slug, a.sha256]));
+      source = 'catalog';
+    } else if (typeof fileBase64 === 'string' && fileBase64) {
+      const clean = fileBase64.includes(';base64,') ? fileBase64.split(';base64,').pop() : fileBase64;
+      const buffer = Buffer.from(clean, 'base64');
+      if (!buffer.length || buffer.length > MAX_BUNDLE_BYTES) return res.status(400).json({ success: false, error: 'Team file is empty or too large' });
+      fs.writeFileSync(bundleFile, buffer);
+    } else {
+      return res.status(400).json({ success: false, error: 'Provide a teamId or a team file' });
+    }
+
+    const unpacked = path.join(workDir, 'bundle');
+    const stagedRoot = path.join(workDir, 'staged');
+    let team, ready, skipped, problems;
+    try {
+      const bundle = readBundle(bundleFile, unpacked);
+      team = bundle.team;
+      const installed = new Set(team.members.map((m) => m.slug).filter(isAgentInstalled));
+      ({ ready, skipped, problems } = stageMembers(team, bundle.packageFile, stagedRoot, installed, expectedSha));
+    } catch (bundleErr) {
+      return res.status(400).json({ success: false, error: `Invalid team file: ${bundleErr.message}` });
+    }
+    if (problems.length) return res.status(422).json({ success: false, error: `Team rejected: ${problems.join('; ')}`, problems });
+    if (!ready.length) return res.json({ success: true, token: null, team: { id: team.id, name: team.name, description: team.description, lead: team.lead }, members: describeTeamMembers(team, [], skipped), alreadyInstalled: true, source });
+
+    const token = teamStaging.put({ workDir, team, ready, skipped });
+    keep = true;
+    res.json({
+      success: true, token, source,
+      team: { id: team.id, name: team.name, description: team.description, lead: team.lead },
+      members: describeTeamMembers(team, ready, skipped)
+    });
+  } catch (err) {
+    console.error('Team preview error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (!keep) { try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (_) {} }
+  }
+});
+
+router.post('/team-install', (req, res) => {
+  const item = teamStaging.take(req.body?.token);
+  if (!item) return res.status(410).json({ success: false, error: 'This team install expired. Start it again.' });
+  let dests = [];
+  const installedSlugs = [];
+  try {
+    dests = commitStaged(item.ready, agentsDir);
+    for (let i = 0; i < item.ready.length; i += 1) {
+      const { slug, manifest } = item.ready[i];
+      const avatar = copyLocalAvatarIfPresent(dests[i], slug) || resolveAgentAvatar(slug);
+      db.prepare(`
+        INSERT INTO agents (id, name, slug, role, description, version, avatar, ui_entry, manifest)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+          name = excluded.name, role = excluded.role, description = excluded.description,
+          avatar = excluded.avatar, manifest = excluded.manifest
+      `).run(manifest.id || slug, manifest.name || slug, slug, manifest.role || 'AI Specialist',
+        manifest.description || `Installed persona ${slug}`, manifest.version || '1.0.0', avatar, '', JSON.stringify(manifest));
+      installedSlugs.push(slug);
+    }
+    db.prepare("INSERT INTO activity_logs (type, message, details) VALUES ('install', ?, ?)")
+      .run(`Hired team: ${item.team.name} (${installedSlugs.length} agents)`, JSON.stringify({ team: item.team.id, installed: installedSlugs, skipped: item.skipped }));
+    invalidateAgentsCache();
+    res.json({
+      success: true,
+      message: `Installed ${item.team.name}: ${installedSlugs.length} new agent${installedSlugs.length === 1 ? '' : 's'}${item.skipped.length ? `, ${item.skipped.length} already installed` : ''}.`,
+      team: { id: item.team.id, name: item.team.name, lead: item.team.lead, members: item.team.members.map((m) => m.slug) },
+      installed: installedSlugs,
+      skipped: item.skipped
+    });
+  } catch (err) {
+    console.error('Team install error:', err);
+    // Undo everything this call added so a team is never left half-installed
+    for (const d of dests) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
+    for (const slug of installedSlugs) { try { db.prepare('DELETE FROM agents WHERE slug = ?').run(slug); } catch (_) {} }
+    invalidateAgentsCache();
+    res.status(500).json({ success: false, error: `Team install failed and was rolled back: ${err.message}` });
+  } finally {
+    teamStaging.discard(item);
+  }
+});
+
+router.delete('/team-preview/:token', (req, res) => {
+  const item = teamStaging.take(req.params.token);
+  if (item) teamStaging.discard(item);
+  res.json({ success: true });
 });
 
 // 4. Uninstall agent (Protected: cannot uninstall ruxt or packages)

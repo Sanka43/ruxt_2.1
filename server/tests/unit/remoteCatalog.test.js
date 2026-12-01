@@ -150,3 +150,25 @@ test('parseCatalog carries runsCode and team so the app can skip code-running ag
   assert.equal(b.runsCode, false);
   assert.equal(b.team, 'dev-team');
 });
+
+test('parseTeams keeps valid teams and drops unsafe ones', async () => {
+  const { parseTeams } = await import('../../services/remoteCatalog.js');
+  const base = 'https://example.github.io/repo/catalog.json';
+  const good = { id: 'dev-team', name: 'Dev Team', description: 'd', lead: 'a-agent', members: ['a-agent', 'b-agent'], bundle: 'teams/dev-team.ruxtteam', sha256: 'a'.repeat(64), size: 5000, permissions: { shell: true } };
+  const out = parseTeams({ teams: [
+    good,
+    { ...good, id: 'bad-sha', sha256: 'nope' },
+    { ...good, id: 'other-origin', bundle: 'https://evil.test/t.ruxtteam' },
+    { ...good, id: 'huge', size: 100 * 1024 * 1024 },
+    { ...good, id: 'no-members', members: [] },
+    { ...good, id: 'dupe-members', members: ['a-agent', 'a-agent'] },
+    { ...good, id: 'only-ruxt', members: ['ruxt'] },
+    { ...good },
+    null
+  ] }, base);
+  assert.deepEqual(out.map((t) => t.id), ['dev-team']);
+  assert.equal(out[0].url, 'https://example.github.io/repo/teams/dev-team.ruxtteam');
+  assert.equal(out[0].count, 2);
+  assert.equal(out[0].permissions.shell, true);
+  assert.equal(out[0].lead, 'a-agent');
+});

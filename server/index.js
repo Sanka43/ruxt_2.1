@@ -39,7 +39,7 @@ app.use(express.json({ limit: '5mb' }));
 
 // Throttle expensive / destructive endpoints
 const strictLimit = rateLimit({ windowMs: 60_000, max: 20 });
-app.use(['/api/desktop/execute-live', '/api/desktop/execute-vision', '/api/desktop/execute-agent-s', '/api/desktop/launch', '/api/desktop/open-explorer', '/api/marketplace/import-package', '/api/settings/factory-reset', '/api/settings/clear-history'], strictLimit);
+app.use(['/api/desktop/execute-live', '/api/desktop/execute-vision', '/api/desktop/execute-agent-s', '/api/desktop/launch', '/api/desktop/open-explorer', '/api/marketplace/import-package', '/api/marketplace/team-preview', '/api/marketplace/team-install', '/api/settings/factory-reset', '/api/settings/clear-history'], strictLimit);
 app.use(express.urlencoded({ limit: '5mb', extended: true }));
 
 // API Routes

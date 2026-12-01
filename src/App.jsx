@@ -5,6 +5,7 @@ import KanbanBoard from './components/KanbanBoard.jsx';
 import MarkdownRenderer from './components/MarkdownRenderer.jsx';
 import DesktopLiveOperatorCard from './components/DesktopLiveOperatorCard.jsx';
 import ToolApprovalPrompt from './components/ToolApprovalPrompt.jsx';
+import TeamInstallPanel from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -2670,7 +2671,7 @@ export default function App() {
             </div>
 
                 <div className="flex gap-2 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
-                  {['all', 'Leadership & Orchestration', 'Engineering', 'Finance & Compliance', 'Strategy & Gaming', 'Custom & Community'].map((cat) => (
+                  {['all', 'Leadership & Orchestration', 'Engineering', 'Marketing', 'Finance & Compliance', 'Strategy & Gaming', 'Custom & Community'].map((cat) => (
                     <button
                       key={cat}
                       onClick={() => setMarketplaceFilter(cat)}
@@ -2708,6 +2709,13 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* Whole-team install (catalog teams and .ruxtteam files) */}
+              <TeamInstallPanel
+                refreshKey={marketplaceAgents}
+                showNotification={showNotification}
+                onInstalled={async () => { await fetchAllData(); await fetchMarketplaceAgents(); }}
+              />
 
               {/* Specialists Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -14,6 +14,8 @@ import path from 'path';
 export const DEFAULT_CATALOG_URL = 'https://sanka43.github.io/SYNTARA-agents/catalog.json';
 export const MAX_CATALOG_BYTES = 1024 * 1024;
 export const MAX_PACKAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_BUNDLE_BYTES = 25 * 1024 * 1024;
+const TEAM_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const FETCH_TIMEOUT_MS = 8000;
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 
@@ -81,6 +83,33 @@ export function parseCatalog(json, baseUrl) {
   return out;
 }
 
+/** Teams listed in the catalog (each is one .ruxtteam bundle). Invalid entries are dropped. */
+export function parseTeams(json, baseUrl) {
+  const list = Array.isArray(json?.teams) ? json.teams : [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = str(raw.id, 41);
+    const url = sameOriginUrl(str(raw.bundle, 300), baseUrl);
+    const sha = str(raw.sha256, 64).toLowerCase();
+    const size = Number(raw.size);
+    const members = Array.isArray(raw.members) ? raw.members.map((m) => str(m, 64)).filter((m) => SLUG_RE.test(m) && !RESERVED.has(m)) : [];
+    if (!TEAM_ID_RE.test(id) || seen.has(id) || !url || !SHA_RE.test(sha)) continue;
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_BUNDLE_BYTES) continue;
+    if (!members.length || members.length > 25 || new Set(members).size !== members.length) continue;
+    const lead = str(raw.lead, 64);
+    seen.add(id);
+    out.push({
+      id, name: str(raw.name, 80) || id, description: str(raw.description, 600),
+      lead: members.includes(lead) ? lead : members[0], members, count: members.length,
+      url, sha256: sha, size,
+      permissions: { network: raw.permissions?.network === true, shell: raw.permissions?.shell === true }
+    });
+  }
+  return out;
+}
+
 async function fetchLimited(fetchImpl, url, maxBytes, timeoutMs = FETCH_TIMEOUT_MS) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -114,33 +143,34 @@ function readCache(cacheFile) {
 export async function loadRemoteCatalog({
   url = getCatalogUrl(), cacheFile = null, ttlMs = DEFAULT_TTL_MS, fetchImpl = globalThis.fetch, now = Date.now(), force = false
 } = {}) {
-  if (!url) return { agents: [], source: 'disabled' };
-  if (typeof fetchImpl !== 'function') return { agents: [], source: 'none', error: 'fetch is not available' };
+  if (!url) return { agents: [], teams: [], source: 'disabled' };
+  if (typeof fetchImpl !== 'function') return { agents: [], teams: [], source: 'none', error: 'fetch is not available' };
 
   const cached = cacheFile ? readCache(cacheFile) : null;
   if (!force && cached && cached.url === url && now - cached.fetchedAt < ttlMs) {
-    return { agents: parseCatalog(cached.json, url), source: 'cache' };
+    return { agents: parseCatalog(cached.json, url), teams: parseTeams(cached.json, url), source: 'cache' };
   }
   try {
     const buf = await fetchLimited(fetchImpl, url, MAX_CATALOG_BYTES);
     const json = JSON.parse(buf.toString('utf8'));
     const agents = parseCatalog(json, url);
+    const teams = parseTeams(json, url);
     if (cacheFile) {
       try {
         fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
         fs.writeFileSync(cacheFile, JSON.stringify({ url, fetchedAt: now, json }));
       } catch (_) {}
     }
-    return { agents, source: 'network' };
+    return { agents, teams, source: 'network' };
   } catch (err) {
-    if (cached && cached.url === url) return { agents: parseCatalog(cached.json, url), source: 'stale-cache', error: err.message };
-    return { agents: [], source: 'none', error: err.message };
+    if (cached && cached.url === url) return { agents: parseCatalog(cached.json, url), teams: parseTeams(cached.json, url), source: 'stale-cache', error: err.message };
+    return { agents: [], teams: [], source: 'none', error: err.message };
   }
 }
 
 /** Downloads one package, checks its SHA-256, and writes it to destFile. Throws on any mismatch. */
-export async function downloadRemotePackage(entry, destFile, { fetchImpl = globalThis.fetch } = {}) {
-  const buf = await fetchLimited(fetchImpl, entry.url, Math.min(entry.size, MAX_PACKAGE_BYTES), 30000);
+export async function downloadRemotePackage(entry, destFile, { fetchImpl = globalThis.fetch, maxBytes = MAX_PACKAGE_BYTES } = {}) {
+  const buf = await fetchLimited(fetchImpl, entry.url, Math.min(entry.size, maxBytes), 30000);
   if (buf.length !== entry.size) throw new Error(`downloaded size ${buf.length} does not match catalog size ${entry.size}`);
   const actual = crypto.createHash('sha256').update(buf).digest('hex');
   if (actual !== entry.sha256) throw new Error('package checksum does not match the catalog; refusing to install');

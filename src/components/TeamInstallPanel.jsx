@@ -19,6 +19,8 @@ const readAsDataUrl = (file) => new Promise((resolve, reject) => {
 async function postJson(url, body) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
+  // A 404 with no JSON body means the running server predates team install (it was started before an update)
+  if (res.status === 404 && !data.error) throw new Error('This RuXt server does not support team install yet. Restart RuXt and try again.');
   if (!res.ok || !data.success) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }

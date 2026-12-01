@@ -816,9 +816,7 @@ export default function App() {
   // Specialist Agents List (Excludes RuXt who is exclusively the Leader at the top)
   const specialistAgents = useMemo(() => {
     const list = (agents && agents.length > 0) ? agents.filter(a => a.slug !== 'ruxt') : [];
-    const slugs = new Set(list.map(a => a.slug));
-    const extra = DEFAULT_SPECIALISTS.filter(a => !slugs.has(a.slug));
-    return [...list, ...extra].map(ag => ({
+    return list.map(ag => ({
       ...ag,
       avatar: getAgentAvatar(ag.slug, ag.avatar)
     }));
@@ -2530,9 +2528,9 @@ export default function App() {
             handleTestConnection={handleTestConnection}
             initialCategory={settingsCategory}
             agents={agents}
-            onRefreshAgents={fetchAllData}
             ruxtLeader={ruxtLeader}
             onEditAgent={handleOpenEditAgent}
+            onRefreshAgents={fetchAllData}
             tasks={tasks}
             marketplaceAgents={marketplaceAgents}
             onCommandLeader={(prompt) => {
@@ -4598,9 +4596,9 @@ export default function App() {
               handleTestConnection={handleTestConnection}
               initialCategory={settingsCategory}
               agents={agents}
-              onRefreshAgents={fetchAllData}
               ruxtLeader={ruxtLeader}
               onEditAgent={handleOpenEditAgent}
+              onRefreshAgents={fetchAllData}
               tasks={tasks}
               marketplaceAgents={marketplaceAgents}
               onCommandLeader={(prompt) => {

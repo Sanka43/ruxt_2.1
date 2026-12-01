@@ -16,7 +16,14 @@ const MAX_RESTARTS = 3;
  * allowed, and any script they run has to live inside the agent's own folder.
  * Returns { ok: true } or { ok: false, reason }.
  */
+export const BUILTIN_MCP_SERVERS = { browser: 'browser-mcp.mjs' };
+
 export function validateMcpServerConfig(conf, agentDir) {
+  if (conf?.builtin !== undefined) {
+    return Object.prototype.hasOwnProperty.call(BUILTIN_MCP_SERVERS, String(conf.builtin))
+      ? { ok: true }
+      : { ok: false, reason: `unknown built-in server "${conf.builtin}"` };
+  }
   const command = String(conf?.command || 'python');
   const base = path.basename(command).toLowerCase().replace(/\.exe$/, '');
   if (command !== path.basename(command) || !ALLOWED_MCP_COMMANDS.has(base)) {
@@ -194,7 +201,15 @@ export class McpProcessClient {
 
   async listTools() {
     const res = await this.sendRequest('tools/list', {});
-    return res?.tools || [];
+    const all = res?.tools || [];
+    // ruxt_ctl_* tools are for RuXt's own UI (pause, take over, stop). The agent never sees them.
+    this.controlTools = new Set(all.filter((t) => String(t.name).startsWith('ruxt_ctl_')).map((t) => t.name));
+    return all.filter((t) => !this.controlTools.has(t.name));
+  }
+
+  async callControl(name, argumentsObj = {}) {
+    if (!this.controlTools?.has(name)) throw new Error(`${this.serverKey} has no control tool ${name}`);
+    return this.sendRequest('tools/call', { name, arguments: argumentsObj });
   }
 
   async callTool(name, argumentsObj = {}) {
@@ -243,6 +258,35 @@ class McpClientManager {
   }
 
   /**
+   * Turns a manifest mcpServers entry into something launchable: expands ${agentDir}/${workspace}, and for a
+   * built-in server (e.g. the browser) points at RuXt's own script, passing the agent's permissions as env.
+   */
+  resolveServerConf(agentSlug, key, conf) {
+    const agentDir = this.resolveAgentDir(agentSlug);
+    const userProfile = process.env.USERPROFILE || '';
+    const workspace = path.join(userProfile, '.ruxt', 'workspace');
+    if (conf?.builtin !== undefined && Object.prototype.hasOwnProperty.call(BUILTIN_MCP_SERVERS, String(conf.builtin))) {
+      let manifest = {};
+      try { manifest = JSON.parse(fs.readFileSync(path.join(agentDir, 'manifest.json'), 'utf8')); } catch (_) {}
+      const dataDir = process.env.RUXT_DATA_DIR
+        || (process.env.APPDATA && process.env.NODE_ENV === 'production' ? path.join(process.env.APPDATA, 'RuXt', 'data') : path.join(process.cwd(), 'data'));
+      return {
+        builtin: conf.builtin,
+        command: process.execPath,
+        args: [path.resolve(__dirname, '../builtin', BUILTIN_MCP_SERVERS[conf.builtin])],
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          RUXT_BROWSER_POLICY: JSON.stringify(manifest.permissions?.browser || {}),
+          RUXT_BROWSER_PROFILE: path.join(dataDir, 'browser-profiles', agentSlug.replace(/[^a-z0-9_-]/gi, '_'))
+        },
+        timeoutMs: 11 * 60_000 // browser_wait_for_user can wait for a person
+      };
+    }
+    const args = (conf.args || []).map((arg) => String(arg).replace(/\$\{agentDir\}/g, agentDir).replace(/\$\{workspace\}/g, workspace));
+    return { ...conf, args };
+  }
+
+  /**
    * Reads mcpServers configuration from agent manifest
    */
   getAgentMcpManifest(agentSlug) {
@@ -268,14 +312,13 @@ class McpClientManager {
     const workspace = path.join(userProfile, '.ruxt', 'workspace');
 
     const acpList = [];
-    for (const [key, conf] of Object.entries(mcpServers)) {
-      const resolvedArgs = (conf.args || []).map(arg => 
-        String(arg).replace(/\$\{agentDir\}/g, agentDir).replace(/\$\{workspace\}/g, workspace)
-      );
+    for (const [key, raw] of Object.entries(mcpServers)) {
+      const conf = this.resolveServerConf(agentSlug, key, raw);
+      if (!validateMcpServerConfig(conf, agentDir).ok) continue;
       acpList.push({
         id: `${agentSlug}-${key}`,
         command: conf.command || 'python',
-        args: resolvedArgs,
+        args: conf.args,
         env: conf.env || {}
       });
     }
@@ -294,13 +337,10 @@ class McpClientManager {
 
     const config = { mcpServers: {} };
     const allowedTools = [];
-    for (const [key, conf] of Object.entries(mcpServers)) {
-      const args = (conf.args || []).map(arg =>
-        String(arg).replace(/\$\{agentDir\}/g, agentDir).replace(/\$\{workspace\}/g, workspace)
-      );
-      const resolved = { ...conf, args };
+    for (const [key, raw] of Object.entries(mcpServers)) {
+      const resolved = this.resolveServerConf(agentSlug, key, raw);
       if (!validateMcpServerConfig(resolved, agentDir).ok) continue;
-      config.mcpServers[key] = { command: conf.command || 'python', args, env: conf.env || {} };
+      config.mcpServers[key] = { command: resolved.command || 'python', args: resolved.args, env: resolved.env || {} };
       allowedTools.push(`mcp__${key}`); // whole server, nothing else (no Bash/Write)
     }
     return allowedTools.length ? { config, allowedTools } : null;
@@ -319,15 +359,7 @@ class McpClientManager {
 
     for (const [key, rawConf] of Object.entries(mcpServers)) {
       const clientKey = `${agentSlug}:${key}`;
-      const resolvedArgs = (rawConf.args || []).map(arg => 
-        String(arg).replace(/\$\{agentDir\}/g, agentDir).replace(/\$\{workspace\}/g, workspace)
-      );
-
-      const conf = {
-        ...rawConf,
-        args: resolvedArgs
-      };
-
+      const conf = this.resolveServerConf(agentSlug, key, rawConf);
       const check = validateMcpServerConfig(conf, agentDir);
       if (!check.ok) {
         console.warn(`[RuXt MCP Manager]: Refusing to start ${clientKey}: ${check.reason}`);
@@ -354,6 +386,20 @@ class McpClientManager {
     }
 
     return allTools;
+  }
+
+  /** Slugs of agents that have a running built-in browser. */
+  activeBrowserAgents() {
+    return [...this.clients.entries()]
+      .filter(([key, c]) => key.endsWith(':browser') && c.isReady && c.controlTools?.has('ruxt_ctl_status'))
+      .map(([key]) => key.slice(0, -':browser'.length));
+  }
+
+  /** RuXt UI -> a running built-in browser (status, screenshot, pause / take over / stop). */
+  async controlBrowser(agentSlug, name, args = {}) {
+    const client = this.clients.get(`${agentSlug}:browser`);
+    if (!client || !client.isReady) throw Object.assign(new Error('That agent has no browser running'), { code: 'NOT_RUNNING' });
+    return client.callControl(name, args);
   }
 
   /**

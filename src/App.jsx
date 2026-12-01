@@ -5,6 +5,7 @@ import KanbanBoard from './components/KanbanBoard.jsx';
 import MarkdownRenderer from './components/MarkdownRenderer.jsx';
 import DesktopLiveOperatorCard from './components/DesktopLiveOperatorCard.jsx';
 import ToolApprovalPrompt from './components/ToolApprovalPrompt.jsx';
+import BrowserLivePanel from './components/BrowserLivePanel.jsx';
 import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
@@ -5028,6 +5029,7 @@ export default function App() {
 
       {/* Asks before an agent runs a tool its manifest marks as needing approval */}
       <ToolApprovalPrompt />
+      <BrowserLivePanel />
 
       {/* Agent Studio Modal (Builder & Exporter) */}
       <AgentStudioModal

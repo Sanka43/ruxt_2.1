@@ -35,12 +35,20 @@ export function describePermissions(manifest = {}) {
     // v3 additions: which desktop apps the agent drives, where it may write, which tools ask first
     apps: Array.isArray(d.apps) ? d.apps.filter((a) => typeof a === 'string') : [],
     fsWrite: Array.isArray(d.fsWrite) ? d.fsWrite.filter((p) => typeof p === 'string') : [],
+    browser: d.browser && typeof d.browser === 'object' && !Array.isArray(d.browser)
+      ? { domains: Array.isArray(d.browser.domains) ? d.browser.domains.filter((x) => typeof x === 'string') : [], allowAnyDomain: d.browser.allowAnyDomain === true, canSubmitForms: d.browser.canSubmitForms === true }
+      : null,
     approval: d.approval && typeof d.approval === 'object' && !Array.isArray(d.approval) ? d.approval : {}
   };
 
   const summary = [];
   if (permissions.apps.length) summary.push(`Control these apps: ${permissions.apps.join(', ')}`);
   if (permissions.fsWrite.length) summary.push(`Write files only in: ${permissions.fsWrite.join(', ')}`);
+  if (permissions.browser) {
+    const b = permissions.browser;
+    summary.push(b.allowAnyDomain ? 'Browse ANY website and act on it' : `Browse only: ${b.domains.join(', ') || '(no sites)'}`);
+    if (b.canSubmitForms) summary.push('Submit forms and press buy/send/delete buttons without asking');
+  }
   if (permissions.network) summary.push('Connect to the internet');
   if (permissions.filesystem === 'agent') summary.push("Read and write files in its own folder");
   if (permissions.filesystem === 'user') summary.push('Read and write files in your user folders');

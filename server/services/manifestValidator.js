@@ -37,7 +37,7 @@ function isStringArray(v) {
 export function validateAgentManifest(manifest, agentDir = null) {
   const errors = [];
   const warnings = [];
-  const permissions = { apps: [], fsWrite: [], network: false, filesystem: 'none', desktopControl: false, shell: false, approval: {} };
+  const permissions = { apps: [], fsWrite: [], network: false, filesystem: 'none', desktopControl: false, shell: false, browser: null, approval: {} };
 
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return { ok: false, errors: ['manifest.json must be a JSON object'], warnings, version: null, permissions };
@@ -93,6 +93,8 @@ export function validateAgentManifest(manifest, agentDir = null) {
     }
   }
 
+  const usesBrowser = servers && typeof servers === 'object' && Object.values(servers).some((c) => c && c.builtin === 'browser');
+
   // ui entry must stay inside the package
   const uiEntry = manifest.ui?.entry ?? manifest.uiEntry;
   if (uiEntry !== undefined && !isSafeRelativePath(uiEntry)) errors.push('ui.entry must be a relative path inside the package');
@@ -131,6 +133,25 @@ export function validateAgentManifest(manifest, agentDir = null) {
       if (typeof p[flag] !== 'boolean') errors.push(`permissions.${flag} must be true or false`);
       else permissions[flag] = p[flag];
     }
+    if (p.browser !== undefined) {
+      const b = p.browser;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) {
+        errors.push('permissions.browser must be an object like { "domains": ["example.com"] }');
+      } else {
+        if (b.domains !== undefined && (!isStringArray(b.domains) || !b.domains.every((d) => /^(\*\.)?[a-z0-9][a-z0-9.-]*$/i.test(d.replace(/^https?:\/\//, '').replace(/\/.*$/, ''))))) {
+          errors.push('permissions.browser.domains must be an array of site names such as "example.com"');
+        }
+        for (const flag of ['allowAnyDomain', 'canSubmitForms', 'headless']) {
+          if (b[flag] !== undefined && typeof b[flag] !== 'boolean') errors.push(`permissions.browser.${flag} must be true or false`);
+        }
+        permissions.browser = {
+          domains: Array.isArray(b.domains) ? b.domains.map(String) : [],
+          allowAnyDomain: b.allowAnyDomain === true,
+          canSubmitForms: b.canSubmitForms === true,
+          headless: b.headless === true
+        };
+      }
+    }
     if (p.approval !== undefined) {
       if (!p.approval || typeof p.approval !== 'object' || Array.isArray(p.approval)) {
         errors.push('permissions.approval must map tool names to never | first-use | always');
@@ -141,6 +162,8 @@ export function validateAgentManifest(manifest, agentDir = null) {
         }
       }
     }
+    if (usesBrowser && !permissions.browser) errors.push('permissions.browser is required for an agent that uses the built-in browser');
+    if (permissions.browser && !usesBrowser) warnings.push('permissions.browser is declared but no built-in browser server is configured');
     if (manifest.app?.id && APP_ID_RE.test(String(manifest.app.id)) && !permissions.apps.includes(manifest.app.id)) {
       errors.push(`permissions.apps must include "${manifest.app.id}" because the agent drives that app`);
     }

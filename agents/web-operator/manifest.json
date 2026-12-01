@@ -1,0 +1,50 @@
+{
+  "format": "ruxt-agent-package/v3",
+  "slug": "web-operator",
+  "name": "Web Operator",
+  "role": "Browser Task Agent",
+  "headline": "Opens the sites you allow, reads them, and does the clicking and typing for you, asking before anything risky.",
+  "description": "Drives a real Chrome or Edge window on the websites you allow: research, data collection, form filling and step-by-step web tasks. Buying, sending, deleting and logging in always wait for your approval.",
+  "category": "Productivity",
+  "version": "1.0.0",
+  "tags": ["Browser", "Web", "Research", "Automation", "Forms"],
+  "capabilities": ["Browse allowed websites", "Read pages as text", "Click, type and select", "Collect data", "Hand over to you for login"],
+  "agent": {
+    "name": "Web Operator",
+    "role": "Browser Task Agent",
+    "persona": "agent.md"
+  },
+  "mcpServers": {
+    "browser": { "builtin": "browser", "description": "RuXt built-in browser control" }
+  },
+  "limits": { "maxToolSteps": 60 },
+  "permissions": {
+    "filesystem": "none",
+    "network": true,
+    "desktopControl": false,
+    "shell": false,
+    "browser": {
+      "domains": ["wikipedia.org", "example.com"],
+      "allowAnyDomain": false,
+      "canSubmitForms": false
+    },
+    "approval": {
+      "browser_navigate": "never",
+      "browser_snapshot": "never",
+      "browser_click": "never",
+      "browser_type": "never",
+      "browser_select": "never",
+      "browser_press_key": "never",
+      "browser_scroll": "never",
+      "browser_wait_for": "never",
+      "browser_back": "never",
+      "browser_tabs": "never",
+      "browser_get_text": "never",
+      "browser_screenshot": "never",
+      "browser_close": "never",
+      "browser_click_sensitive": "always",
+      "browser_wait_for_user": "first-use"
+    }
+  },
+  "adapters": { "skill": "skills/web-operator/SKILL.md" }
+}

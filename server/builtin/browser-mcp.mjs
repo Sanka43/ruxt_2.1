@@ -4,6 +4,8 @@
 // Every rule that matters (allowed sites, secret fields, sensitive clicks) is enforced here, not in the prompt.
 
 import readline from 'readline';
+import http from 'http';
+import { randomBytes } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { normalizeBrowserPolicy, checkUrl, isSensitiveClick, isSecretField, wrapUntrusted } from '../services/browserPolicy.js';
@@ -131,7 +133,8 @@ const SNAPSHOT_FN = () => {
     kids.forEach(walk);
   };
   walk(document.body);
-  return { lines, meta, title: document.title, url: location.href, total: n };
+  const captcha = !!document.querySelector('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,#cf-challenge-running');
+  return { lines, meta, title: document.title, url: location.href, total: n, captcha };
 };
 
 let refMeta = {};
@@ -148,7 +151,13 @@ async function takeSnapshot() {
   }
   refMeta = snap.meta;
   const header = `Page: ${snap.title || '(no title)'}\nURL: ${snap.url}\nInteractive elements: ${snap.total} (use the [eN] ref in click/type/select)\n`;
-  return wrapUntrusted(`${header}\n${snap.lines.join('\n')}`, snap.url);
+  const needsUser = [];
+  if (Object.values(snap.meta).some((m) => m.type === 'password')) needsUser.push('a login form (password field)');
+  if (snap.captcha) needsUser.push('a CAPTCHA / bot check');
+  const note = needsUser.length
+    ? `\n\nRuXt note: this page has ${needsUser.join(' and ')}. Do not try to fill or solve it. Call browser_wait_for_user to let the user do it, then carry on with the task.`
+    : '';
+  return wrapUntrusted(`${header}\n${snap.lines.join('\n')}`, snap.url) + note;
 }
 
 function refSelector(ref) {
@@ -159,7 +168,8 @@ function refSelector(ref) {
 
 // ---------------------------------------------------------------- user control (used by the app's live panel, never by the agent)
 
-const control = { mode: 'agent', stopped: false, actions: [], seq: 0 }; // mode: agent | paused | user
+const control = { mode: 'agent', stopped: false, actions: [], seq: 0, waiting: null }; // mode: agent | paused | user; waiting = { message, since, done, deadline }
+const WAIT_SLICE_MS = Number(process.env.RUXT_BROWSER_WAIT_SLICE_MS) || 45_000; // each call stays short: AI hosts drop long tool calls
 const WAIT_FOR_RESUME_MS = 5 * 60_000;
 
 function summarize(name, args) {
@@ -205,7 +215,7 @@ const CONTROL = {
   async ruxt_ctl_status() {
     let url = '', title = '';
     if (context && activePage && !activePage.isClosed()) { url = activePage.url(); title = await activePage.title().catch(() => ''); }
-    return text(JSON.stringify({ open: !!context, url, title, mode: control.mode, actions: control.actions.slice(-40) }));
+    return text(JSON.stringify({ open: !!context, url, title, mode: control.mode, waiting: control.waiting ? { message: control.waiting.message, since: control.waiting.since } : null, actions: control.actions.slice(-40) }));
   },
   async ruxt_ctl_screenshot() {
     if (!context || !activePage || activePage.isClosed()) return fail('no page');
@@ -215,11 +225,12 @@ const CONTROL = {
   async ruxt_ctl_mode({ mode }) {
     if (!['agent', 'paused', 'user'].includes(mode)) return fail('mode must be agent, paused or user');
     control.mode = mode;
+    if (mode === 'agent' && control.waiting) control.waiting.done = true; // "I'm done, continue"
     if (mode === 'user' && activePage && !activePage.isClosed()) await activePage.bringToFront().catch(() => {});
     return text(`mode ${mode}`);
   },
   async ruxt_ctl_stop() {
-    control.stopped = true; control.mode = 'agent';
+    control.stopped = true; control.mode = 'agent'; control.waiting = null;
     if (context) { await context.close().catch(() => {}); }
     context = null; activePage = null;
     return text('stopped');
@@ -253,7 +264,7 @@ const TOOLS = [
   { name: 'browser_tabs', description: 'List, switch to, or close tabs.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'switch', 'close'] }, index: { type: 'number' } }, required: ['action'] } },
   { name: 'browser_get_text', description: 'Return all readable text of the page (long articles). Use browser_snapshot to act, this to read.', inputSchema: { type: 'object', properties: {} } },
   { name: 'browser_screenshot', description: 'Take a screenshot of the visible page, for charts, images and layouts the text snapshot cannot show.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'browser_wait_for_user', description: 'Hand the browser to the user (for login, CAPTCHA, payment, 2-step codes) and wait until they say they are done. Never ask for their password yourself.', inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'What the user should do' }, minutes: { type: 'number', description: 'How long to wait, default 5, max 10' } }, required: ['message'] } },
+  { name: 'browser_wait_for_user', description: 'Hand the browser to the user and wait for them to finish: logging in, CAPTCHA, payment, 2-step codes, or any step you should not do yourself. The window comes to the front and the app shows an "I\'m done, continue" button. If the result says STILL WAITING, call this tool again with the same message; do nothing else meanwhile. When it says the user is done, read the page and continue the task. Never ask for their password in chat.', inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'What the user should do, in plain words' }, minutes: { type: 'number', description: 'Give up after this long, default 15, max 60' } }, required: ['message'] } },
   { name: 'browser_close', description: 'Close the browser. The login session is kept for next time.', inputSchema: { type: 'object', properties: {} } }
 ];
 
@@ -382,19 +393,24 @@ const HANDLERS = {
   async browser_wait_for_user({ message, minutes }) {
     const p = await page();
     await p.bringToFront().catch(() => {});
-    const ms = Math.min(USER_WAIT_MAX_MS, Math.max(30_000, (Number(minutes) || 5) * 60_000));
-    // The user acts in the visible window. We resume when the page stops changing for a while after they interact,
-    // or at the deadline; either way the next snapshot shows what happened.
-    const start = Date.now();
-    let last = p.url();
-    let idleSince = Date.now();
-    while (Date.now() - start < ms) {
-      await p.waitForTimeout(2000).catch(() => {});
-      if (p.isClosed()) break;
-      if (p.url() !== last) { last = p.url(); idleSince = Date.now(); }
-      if (Date.now() - idleSince > 20_000 && Date.now() - start > 20_000) break;
+    if (!control.waiting) {
+      const mins = Math.min(60, Math.max(1, Number(minutes) || 15));
+      control.waiting = { message: String(message).slice(0, 300), since: Date.now(), done: false, deadline: Date.now() + mins * 60_000 };
     }
-    return text(`${await takeSnapshot()}\n\n(The user was asked: ${String(message).slice(0, 200)})`);
+    control.mode = 'user';
+    const w = control.waiting;
+    const sliceEnd = Date.now() + WAIT_SLICE_MS;
+    while (Date.now() < sliceEnd && !w.done && !control.stopped && Date.now() < w.deadline) await new Promise((r) => setTimeout(r, 400));
+    if (control.stopped) { control.stopped = false; control.waiting = null; control.mode = 'agent'; return fail('The user pressed Stop. End this task now; do not retry or continue. Tell the user you stopped.'); }
+    if (w.done) {
+      control.waiting = null; control.mode = 'agent';
+      return text(`The user says they are done. Read the page and continue the task.\n\n${await takeSnapshot()}`);
+    }
+    if (Date.now() >= w.deadline) {
+      control.waiting = null; control.mode = 'agent';
+      return fail('The user did not finish in time. Stop here, tell the user what is waiting for them, and that they can ask you to continue.');
+    }
+    return text('STILL WAITING for the user. Call browser_wait_for_user again with the same message to keep waiting. Do not use other browser tools meanwhile.');
   },
 
   async browser_close() {
@@ -437,11 +453,15 @@ async function handle(msg) {
       if (!(await hostAuthorize(params.name, params.arguments || {}))) {
         return send({ jsonrpc: '2.0', id, result: fail(`The user did not approve ${params.name}. Do not retry it; tell the user it was not run and ask how to proceed.`) });
       }
-      const blocked = await gate();
+      const blocked = params.name === 'browser_wait_for_user' ? null : await gate();
       if (blocked) return send({ jsonrpc: '2.0', id, result: blocked });
-      const entry = { n: ++control.seq, tool: params.name, summary: summarize(params.name, params.arguments), status: 'running', at: Date.now() };
-      control.actions.push(entry);
-      if (control.actions.length > 100) control.actions.shift();
+      const summary = summarize(params.name, params.arguments);
+      const lastEntry = control.actions[control.actions.length - 1];
+      // repeated waits for the same thing are one line, not one per poll
+      const entry = params.name === 'browser_wait_for_user' && lastEntry && lastEntry.tool === params.name && lastEntry.summary === summary
+        ? Object.assign(lastEntry, { status: 'running', at: Date.now() })
+        : { n: ++control.seq, tool: params.name, summary, status: 'running', at: Date.now() };
+      if (entry !== lastEntry) { control.actions.push(entry); if (control.actions.length > 100) control.actions.shift(); }
       let result;
       try { result = await fn(params.arguments || {}); } catch (e) { result = fail(`${params.name} failed: ${String(e.message).split('\n')[0]}`); }
       entry.status = result?.isError ? 'error' : 'ok';
@@ -454,6 +474,41 @@ async function handle(msg) {
     send({ jsonrpc: '2.0', id, error: { code: -32603, message: String(e.message) } });
   }
 }
+
+// When an AI host launched this server, RuXt cannot reach it through its own MCP client. So the server opens a
+// loopback control port (token-protected) and registers it with RuXt, which lets the app's live panel
+// show it and pause / take over / stop it.
+function startControlChannel() {
+  const registerUrl = process.env.RUXT_REGISTER_URL;
+  if (!registerUrl) return;
+  const controlToken = randomBytes(16).toString('hex');
+  const srv = http.createServer((req, res) => {
+    const deny = (code) => { res.statusCode = code; res.end(); };
+    if (req.method !== 'POST' || req.headers['x-ruxt-control'] !== controlToken) return deny(403);
+    const handler = CONTROL[req.url.slice(1)];
+    if (!handler) return deny(404);
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 10_000) req.destroy(); });
+    req.on('end', async () => {
+      let result;
+      try { result = await handler(safeJson(body)); } catch (e) { result = fail(String(e.message).split('\n')[0]); }
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    });
+  });
+  srv.listen(0, '127.0.0.1', () => {
+    const { port } = srv.address();
+    const register = () => fetch(registerUrl, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: process.env.RUXT_HOST_TOKEN, agentSlug: process.env.RUXT_AGENT_SLUG, port, controlToken }),
+      signal: AbortSignal.timeout(4000)
+    }).catch(() => {});
+    register();
+    setInterval(register, 5000).unref();
+  });
+  srv.unref();
+}
+startControlChannel();
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => { try { handle(JSON.parse(line)); } catch (_) { /* ignore junk */ } });

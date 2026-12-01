@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 const ALLOWED_MCP_COMMANDS = new Set(['python', 'python3', 'py', 'node']);
 const SCRIPT_ARG_RE = /\.(py|js|mjs|cjs)$/i;
 const MAX_RESTARTS = 3;
+const HOST_BROWSER_TTL_MS = 15_000;
 
 /**
  * An agent manifest decides which program RuXt launches, so it must not be able to name
@@ -391,15 +392,40 @@ class McpClientManager {
     return allTools;
   }
 
+  /**
+   * Browsers launched by an AI host (Antigravity, Claude CLI) register their control port here, because RuXt's
+   * own MCP client is not the one talking to them. A registration older than HOST_BROWSER_TTL_MS is dead.
+   */
+  registerHostBrowser(agentSlug, { port, controlToken }) {
+    if (!this.hostBrowsers) this.hostBrowsers = new Map();
+    this.hostBrowsers.set(agentSlug, { port: Number(port), controlToken: String(controlToken), seen: Date.now() });
+  }
+
+  _freshHostBrowser(agentSlug) {
+    const e = this.hostBrowsers?.get(agentSlug);
+    return e && Date.now() - e.seen < HOST_BROWSER_TTL_MS ? e : null;
+  }
+
   /** Slugs of agents that have a running built-in browser. */
   activeBrowserAgents() {
-    return [...this.clients.entries()]
+    const own = [...this.clients.entries()]
       .filter(([key, c]) => key.endsWith(':browser') && c.isReady && c.controlTools?.has('ruxt_ctl_status'))
       .map(([key]) => key.slice(0, -':browser'.length));
+    const host = [...(this.hostBrowsers?.keys() || [])].filter((slug) => this._freshHostBrowser(slug));
+    return [...new Set([...host, ...own])];
   }
 
   /** RuXt UI -> a running built-in browser (status, screenshot, pause / take over / stop). */
   async controlBrowser(agentSlug, name, args = {}) {
+    const host = this._freshHostBrowser(agentSlug);
+    if (host) {
+      const res = await fetch(`http://127.0.0.1:${host.port}/${name}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-ruxt-control': host.controlToken },
+        body: JSON.stringify(args), signal: AbortSignal.timeout(8000)
+      }).catch((e) => { throw Object.assign(new Error(`browser control failed: ${e.message}`), { code: 'NOT_RUNNING' }); });
+      if (!res.ok) throw Object.assign(new Error(`browser control refused (${res.status})`), { code: 'NOT_RUNNING' });
+      return res.json();
+    }
     const client = this.clients.get(`${agentSlug}:browser`);
     if (!client || !client.isReady) throw Object.assign(new Error('That agent has no browser running'), { code: 'NOT_RUNNING' });
     return client.callControl(name, args);

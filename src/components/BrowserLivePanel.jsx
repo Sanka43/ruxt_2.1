@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Globe, Pause, Play, Hand, Square, ChevronDown, ChevronUp, Check, X, Loader2 } from 'lucide-react';
+import { Globe, Pause, Play, Hand, Square, ChevronDown, ChevronUp, Check, X, Loader2, BellRing } from 'lucide-react';
 
 // Floating live view for agents that are driving a browser (the built-in browser tools).
 // Shows what the agent is doing step by step, a preview of the page, and the user's controls:
@@ -42,7 +42,8 @@ export default function BrowserLivePanel() {
     return () => { alive = false; clearTimeout(timer); };
   }, []);
 
-  const current = sessions.find((s) => s.slug === selected) || sessions[0] || null;
+  // an agent that needs the person (login, CAPTCHA...) comes first
+  const current = sessions.find((s) => s.waiting) || sessions.find((s) => s.slug === selected) || sessions[0] || null;
   const slug = current?.slug;
   const open = !!current?.open;
   const expanded = !!current && !collapsed;
@@ -67,6 +68,10 @@ export default function BrowserLivePanel() {
     grab();
     return () => { alive = false; clearTimeout(timer); };
   }, [slug, open, expanded]);
+
+  // never leave a request for the person hidden in a collapsed panel
+  const isWaiting = !!current?.waiting;
+  useEffect(() => { if (isWaiting) setCollapsed(false); }, [isWaiting]);
 
   useEffect(() => () => { if (shotUrl.current) URL.revokeObjectURL(shotUrl.current); }, []);
   useEffect(() => { stepsEnd.current?.scrollIntoView({ block: 'nearest' }); }, [current?.actions?.length]);
@@ -98,7 +103,7 @@ export default function BrowserLivePanel() {
           <div className="truncate text-sm font-medium">{current.slug} {sessions.length > 1 ? `(+${sessions.length - 1} more)` : ''}</div>
           <div className="truncate text-[11px] text-zinc-400" title={current.url}>{open ? (current.url || 'blank page') : 'Browser closed'}</div>
         </div>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] ${MODE_STYLE[mode]}`}>{MODE_LABEL[mode]}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] ${MODE_STYLE[mode]}`}>{current.waiting ? 'Waiting for you' : MODE_LABEL[mode]}</span>
         <button onClick={() => setCollapsed(!collapsed)} className="rounded p-1 text-zinc-400 hover:bg-zinc-800" aria-label={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </button>
@@ -111,6 +116,18 @@ export default function BrowserLivePanel() {
               {sessions.map((s) => (
                 <button key={s.slug} onClick={() => { setSelected(s.slug); setShot(null); }} className={`rounded px-2 py-0.5 text-xs ${s.slug === slug ? 'bg-zinc-700' : 'bg-zinc-800 text-zinc-400'}`}>{s.slug}</button>
               ))}
+            </div>
+          )}
+
+          {current.waiting && (
+            <div className="flex items-start gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2.5" role="alert">
+              <BellRing size={16} className="mt-0.5 shrink-0 text-amber-300" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-amber-200">Needs you</div>
+                <div className="break-words text-xs text-amber-100/90">{current.waiting.message}</div>
+                <div className="mt-1 text-[11px] text-zinc-400">Do it in the browser window, then press the button. The agent carries on from there.</div>
+              </div>
+              <button disabled={busy} onClick={() => act('handback')} className="shrink-0 rounded-md bg-amber-400 px-2.5 py-1.5 text-xs font-semibold text-black hover:bg-amber-300 disabled:opacity-50">I'm done, continue</button>
             </div>
           )}
 

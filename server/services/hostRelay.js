@@ -10,6 +10,7 @@ export function relayEnv(agentSlug) {
   const port = process.env.PORT || 1234;
   return {
     RUXT_APPROVAL_URL: `http://127.0.0.1:${port}/api/tool-approvals/relay`,
+    RUXT_REGISTER_URL: `http://127.0.0.1:${port}/api/browser-live/register`,
     RUXT_HOST_TOKEN: token,
     RUXT_AGENT_SLUG: agentSlug
   };

@@ -93,14 +93,18 @@ test('shipped Web Operator manifest is valid and gates risky clicks', () => {
   const r = validateAgentManifest(manifest, dir);
   assert.equal(r.ok, true, r.errors.join('; '));
   assert.equal(manifest.permissions.approval.browser_click_sensitive, 'always');
-  assert.equal(manifest.permissions.browser.allowAnyDomain, false);
+  assert.equal(manifest.permissions.browser.allowAnyDomain, true); // any public site; private networks stay blocked
+  assert.equal(checkUrl('https://anything.example.org', normalizeBrowserPolicy(manifest.permissions.browser)).ok, true);
+  assert.equal(checkUrl('http://192.168.1.1', normalizeBrowserPolicy(manifest.permissions.browser)).ok, false);
 });
 
 test('manager launches the built-in server with the agent policy and its own profile', () => {
   const conf = mcpClientManager.resolveServerConf('web-operator', 'browser', { builtin: 'browser' });
   assert.equal(conf.command, process.execPath);
   assert.ok(conf.args[0].endsWith('browser-mcp.mjs'));
-  assert.equal(JSON.parse(conf.env.RUXT_BROWSER_POLICY).allowAnyDomain, false);
+  assert.equal(JSON.parse(conf.env.RUXT_BROWSER_POLICY).allowAnyDomain, true);
+  assert.equal(conf.env.RUXT_APPROVAL_URL, undefined); // not host-run: RuXt's own tool loop asks
+  assert.ok(mcpClientManager.resolveServerConf('web-operator', 'browser', { builtin: 'browser' }, { hostRuns: true }).env.RUXT_REGISTER_URL);
   assert.match(conf.env.RUXT_BROWSER_PROFILE, /browser-profiles[\\/]web-operator$/);
 });
 
@@ -256,4 +260,75 @@ test('live controls: status, preview, pause blocks the agent, stop ends the task
   assert.equal((await fetch(`${base}/zz-live/explode`, { method: 'POST' })).status, 400);
   assert.equal((await fetch(`${base}/nobody-here/pause`, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${base}/..%2Fx/pause`, { method: 'POST' })).status >= 400, true);
+});
+
+// ---------------------------------------------------------------- login / sensitive handover
+
+test('handover: login page is flagged, the agent waits for the user, then continues', { skip, timeout: 90_000 }, async (t) => {
+  const site = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(req.url === '/in' ? '<title>Account</title><h1>Welcome back</h1>' : '<title>Login</title><h1>Sign in</h1><form><label>Email <input id=e></label><label>Password <input type=password id=p></label></form><a href="/in">Skip</a>');
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const port = site.address().port;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-browser-'));
+  const client = new McpProcessClient('wait:browser', {
+    command: process.execPath, args: [SERVER], timeoutMs: 60_000,
+    env: { ELECTRON_RUN_AS_NODE: '1', RUXT_BROWSER_EXECUTABLE: chrome, RUXT_BROWSER_PROFILE: profile, RUXT_BROWSER_WAIT_SLICE_MS: '1500',
+      RUXT_BROWSER_POLICY: JSON.stringify({ allowAnyDomain: true, domains: ['127.0.0.1'], headless: true }) }
+  }, here);
+  await client.start();
+  t.after(async () => { try { await client.callControl('ruxt_ctl_stop', {}); } catch (_) {} client.shutdown(); site.close(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} });
+  const txt = (r) => r.content.map((c) => c.text || '').join('\n');
+  const status = async () => JSON.parse(txt(await client.callControl('ruxt_ctl_status', {})));
+
+  const nav = await client.callTool('browser_navigate', { url: `http://127.0.0.1:${port}/` });
+  assert.match(txt(nav), /RuXt note: this page has a login form/);
+
+  // the agent asks the user; the first call returns after one slice with STILL WAITING
+  const first = await client.callTool('browser_wait_for_user', { message: 'Please sign in, then press done' });
+  assert.match(txt(first), /STILL WAITING/);
+  let st = await status();
+  assert.equal(st.mode, 'user');
+  assert.equal(st.waiting.message, 'Please sign in, then press done');
+  assert.equal(st.actions.filter((a) => a.tool === 'browser_wait_for_user').length, 1);
+
+  // other browser tools stay blocked while the user has the browser... and a second poll is still waiting
+  assert.match(txt(await client.callTool('browser_wait_for_user', { message: 'Please sign in, then press done' })), /STILL WAITING/);
+  assert.equal((await status()).actions.filter((a) => a.tool === 'browser_wait_for_user').length, 1, 'polls are one line');
+
+  // the user presses "I'm done, continue" while the agent is polling: the agent gets the page and carries on
+  const polling = client.callTool('browser_wait_for_user', { message: 'Please sign in, then press done' });
+  await new Promise((r) => setTimeout(r, 300));
+  await client.callControl('ruxt_ctl_mode', { mode: 'agent' });
+  const done = await polling;
+  assert.ok(!done.isError, txt(done));
+  assert.match(txt(done), /user says they are done/);
+  st = await status();
+  assert.equal(st.mode, 'agent');
+  assert.equal(st.waiting, null);
+
+  // and the agent can continue the task from there
+  const more = await client.callTool('browser_click', { ref: /\[(e\d+)\] link "Skip"/.exec(txt(done))[1] });
+  assert.match(txt(more), /Welcome back/);
+});
+
+test('handover: pressing Stop while waiting ends the task', { skip, timeout: 60_000 }, async (t) => {
+  const site = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>L</title><input type=password>'); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-browser-'));
+  const client = new McpProcessClient('wait2:browser', {
+    command: process.execPath, args: [SERVER], timeoutMs: 60_000,
+    env: { ELECTRON_RUN_AS_NODE: '1', RUXT_BROWSER_EXECUTABLE: chrome, RUXT_BROWSER_PROFILE: profile, RUXT_BROWSER_WAIT_SLICE_MS: '20000',
+      RUXT_BROWSER_POLICY: JSON.stringify({ allowAnyDomain: true, headless: true, domains: ['127.0.0.1'] }) }
+  }, here);
+  await client.start();
+  t.after(() => { client.shutdown(); site.close(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} });
+  await client.callTool('browser_navigate', { url: `http://127.0.0.1:${site.address().port}/` });
+  const waiting = client.callTool('browser_wait_for_user', { message: 'sign in' });
+  await new Promise((r) => setTimeout(r, 500));
+  await client.callControl('ruxt_ctl_stop', {});
+  const r = await waiting;
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /pressed Stop/);
 });

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { mcpClientManager } from '../services/mcpClientManager.js';
+import { isRelayToken } from '../services/hostRelay.js';
 
 // UI support for the live browser panel: which agents have a browser open, what they are doing, a preview image,
 // and the user's controls (pause, take over, hand back, stop). Only agents with the built-in browser can be reached.
@@ -13,6 +14,17 @@ function slugOr400(req, res) {
 }
 
 const parseText = (r) => JSON.parse(r?.content?.find((c) => c.type === 'text')?.text || '{}');
+
+// A browser server that an AI host launched announces its loopback control port here (every few seconds).
+router.post('/register', (req, res) => {
+  const { token, agentSlug, port, controlToken } = req.body || {};
+  if (!isRelayToken(token)) return res.status(403).json({ success: false, error: 'bad token' });
+  if (!SLUG_RE.test(String(agentSlug || '')) || !Number.isInteger(port) || port < 1 || port > 65535 || !controlToken) {
+    return res.status(400).json({ success: false, error: 'agentSlug, port and controlToken are required' });
+  }
+  mcpClientManager.registerHostBrowser(agentSlug, { port, controlToken });
+  res.json({ success: true });
+});
 
 // Agents whose browser is running, with their current page and recent steps. One call keeps the panel's polling cheap.
 router.get('/sessions', async (_req, res) => {

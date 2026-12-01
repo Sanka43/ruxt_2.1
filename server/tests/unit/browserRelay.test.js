@@ -95,3 +95,46 @@ test('host-launched browser: a sensitive click needs the user, and no answer mea
   assert.equal(blocked.isError, true);
   assert.match(txt(blocked), /did not approve/);
 });
+
+test('host-launched browser registers a control port, and the app can reach it (status, pause, stop)', { skip: skip || (!chrome && 'no Chrome/Edge found'), timeout: 90_000 }, async (t) => {
+  const { McpProcessClient, mcpClientManager } = await import('../../services/mcpClientManager.js');
+  const express = (await import('express')).default;
+  const { default: browserLive } = await import('../../routes/browserLive.js');
+  const { default: approvals } = await import('../../routes/toolApprovals.js');
+  const { relayEnv } = await import('../../services/hostRelay.js');
+  process.env.RUXT_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-relay-test-'));
+  const app = express();
+  app.use(express.json());
+  app.use('/api/tool-approvals', approvals);
+  app.use('/api/browser-live', browserLive);
+  const api = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const base = `http://127.0.0.1:${api.address().port}/api`;
+  const env = { ...relayEnv('zz-hosted'), RUXT_APPROVAL_URL: `${base}/tool-approvals/relay`, RUXT_REGISTER_URL: `${base}/browser-live/register` };
+  const site = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Hosted</title><h1>Hi</h1>'); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-browser-'));
+  // the "host": a server RuXt did NOT start through its own client map. zz-hosted has no manifest, so the policy is the default (never) and navigate needs a listed site.
+  const host = new McpProcessClient('host:browser', {
+    command: process.execPath, args: [SERVER], timeoutMs: 60_000,
+    env: { ELECTRON_RUN_AS_NODE: '1', RUXT_BROWSER_EXECUTABLE: chrome, RUXT_BROWSER_PROFILE: profile, RUXT_BROWSER_POLICY: JSON.stringify({ domains: ['127.0.0.1'], headless: true }), ...env }
+  }, here);
+  t.after(async () => { try { await mcpClientManager.controlBrowser('zz-hosted', 'ruxt_ctl_stop'); } catch (_) {} host.shutdown(); site.close(); api.close(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} });
+  await host.start();
+
+  // registration is refused with a wrong token, accepted with the right one (the server does it by itself)
+  assert.equal((await fetch(`${base}/browser-live/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'x', agentSlug: 'zz-hosted', port: 1, controlToken: 'y' }) })).status, 403);
+  for (let i = 0; i < 50 && !mcpClientManager.activeBrowserAgents().includes('zz-hosted'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(mcpClientManager.activeBrowserAgents().includes('zz-hosted'), 'the hosted browser registered itself');
+
+  // legacy policy for zz-hosted is "never" only when a manifest exists; without one authorizeTool says never -> allowed
+  await host.callTool('browser_navigate', { url: `http://127.0.0.1:${site.address().port}/` });
+  const list = await (await fetch(`${base}/browser-live/sessions`)).json();
+  const s = list.sessions.find((x) => x.slug === 'zz-hosted');
+  assert.equal(s.open, true);
+  assert.equal(s.title, 'Hosted');
+  assert.equal((await fetch(`${base}/browser-live/zz-hosted/screenshot`)).status, 200);
+  assert.equal((await fetch(`${base}/browser-live/zz-hosted/pause`, { method: 'POST' })).status, 200);
+  assert.equal((await (await fetch(`${base}/browser-live/sessions`)).json()).sessions.find((x) => x.slug === 'zz-hosted').mode, 'paused');
+  assert.equal((await fetch(`${base}/browser-live/zz-hosted/resume`, { method: 'POST' })).status, 200);
+  assert.equal((await fetch(`${base}/browser-live/zz-hosted/stop`, { method: 'POST' })).status, 200);
+});

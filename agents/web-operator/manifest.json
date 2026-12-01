@@ -3,29 +3,46 @@
   "slug": "web-operator",
   "name": "Web Operator",
   "role": "Browser Task Agent",
-  "headline": "Opens the sites you allow, reads them, and does the clicking and typing for you, asking before anything risky.",
-  "description": "Drives a real Chrome or Edge window on the websites you allow: research, data collection, form filling and step-by-step web tasks. Buying, sending, deleting and logging in always wait for your approval.",
+  "headline": "Goes to any site you give it, does the clicking and typing, and waits for you when a login or a sensitive step needs you.",
+  "description": "Drives a real Chrome or Edge window on any public website you point it to: research, data collection, form filling and step-by-step web tasks. For login, CAPTCHA or payment it waits for you, then carries on. Buying, sending, deleting and signing in with a button press always wait for your approval.",
   "category": "Productivity",
   "version": "1.0.0",
-  "tags": ["Browser", "Web", "Research", "Automation", "Forms"],
-  "capabilities": ["Browse allowed websites", "Read pages as text", "Click, type and select", "Collect data", "Hand over to you for login"],
+  "tags": [
+    "Browser",
+    "Web",
+    "Research",
+    "Automation",
+    "Forms"
+  ],
+  "capabilities": [
+    "Browse any public website",
+    "Read pages as text",
+    "Click, type and select",
+    "Collect data",
+    "Wait for you at login / CAPTCHA, then continue"
+  ],
   "agent": {
     "name": "Web Operator",
     "role": "Browser Task Agent",
     "persona": "agent.md"
   },
   "mcpServers": {
-    "browser": { "builtin": "browser", "description": "RuXt built-in browser control" }
+    "browser": {
+      "builtin": "browser",
+      "description": "RuXt built-in browser control"
+    }
   },
-  "limits": { "maxToolSteps": 60 },
+  "limits": {
+    "maxToolSteps": 120
+  },
   "permissions": {
     "filesystem": "none",
     "network": true,
     "desktopControl": false,
     "shell": false,
     "browser": {
-      "domains": ["wikipedia.org", "example.com"],
-      "allowAnyDomain": false,
+      "domains": [],
+      "allowAnyDomain": true,
       "canSubmitForms": false
     },
     "approval": {
@@ -46,5 +63,7 @@
       "browser_wait_for_user": "first-use"
     }
   },
-  "adapters": { "skill": "skills/web-operator/SKILL.md" }
+  "adapters": {
+    "skill": "skills/web-operator/SKILL.md"
+  }
 }

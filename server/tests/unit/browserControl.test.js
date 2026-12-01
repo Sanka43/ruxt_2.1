@@ -332,3 +332,45 @@ test('handover: pressing Stop while waiting ends the task', { skip, timeout: 60_
   assert.equal(r.isError, true);
   assert.match(r.content[0].text, /pressed Stop/);
 });
+
+// ---------------------------------------------------------------- an ordinary browser, so people can sign in to it
+
+import { findBrowserExecutable, isSignInHost } from '../../services/browserLaunch.js';
+
+test('browser lookup honours the override and knows the usual install places', () => {
+  assert.equal(findBrowserExecutable({ RUXT_BROWSER_EXECUTABLE: '/x/chrome' }, 'linux', (f) => f === '/x/chrome'), '/x/chrome');
+  assert.equal(findBrowserExecutable({ RUXT_BROWSER_EXECUTABLE: '/missing' }, 'linux', () => false), null);
+  const win = findBrowserExecutable({ ProgramFiles: 'C:/PF', 'ProgramFiles(x86)': 'C:/PF86', LOCALAPPDATA: 'C:/Local' }, 'win32', (f) => f.endsWith('msedge.exe') && f.includes('PF86'));
+  assert.match(win, /PF86.*msedge\.exe$/);
+  assert.equal(findBrowserExecutable({ PATH: '/usr/bin:/bin' }, 'linux', (f) => f === '/usr/bin/chromium'), '/usr/bin/chromium');
+  assert.equal(findBrowserExecutable({}, 'darwin', () => false), null);
+});
+
+test('sign-in hosts of identity providers are recognised', () => {
+  assert.equal(isSignInHost('accounts.google.com'), true);
+  assert.equal(isSignInHost('login.microsoftonline.com'), true);
+  assert.equal(isSignInHost('evil-accounts.google.com.attacker.net'), false);
+  assert.equal(isSignInHost('example.com'), false);
+});
+
+test('the browser is not flagged as automated (navigator.webdriver is false)', { skip, timeout: 60_000 }, async (t) => {
+  const site = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>wd</title><p id=o></p><script>document.getElementById("o").textContent = "webdriver=" + navigator.webdriver + " chrome=" + (typeof window.chrome)</script>`); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-browser-'));
+  const client = new McpProcessClient('wd:browser', {
+    command: process.execPath, args: [SERVER], timeoutMs: 60_000,
+    env: { ELECTRON_RUN_AS_NODE: '1', RUXT_BROWSER_EXECUTABLE: chrome, RUXT_BROWSER_PROFILE: profile, RUXT_BROWSER_POLICY: JSON.stringify({ domains: ['127.0.0.1'], headless: true }) }
+  }, here);
+  await client.start();
+  t.after(async () => { try { await client.callTool('browser_close', {}); } catch (_) {} client.shutdown(); site.close(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} });
+  const r = await client.callTool('browser_navigate', { url: `http://127.0.0.1:${site.address().port}/` });
+  assert.match(r.content.map((c) => c.text || '').join('\n'), /webdriver=false/);
+});
+
+import { restartUrlFor } from '../../services/browserLaunch.js';
+test('a sign-in is reopened on the site that asked for it, not on a flagged identity-provider URL', () => {
+  assert.equal(restartUrlFor('https://example.com/login?x=1'), 'https://example.com/login?x=1');
+  assert.equal(restartUrlFor('https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fsignin%3Fcontinue%3Dhttps%3A%2F%2Fgemini.google.com%2Fapp'), 'https://gemini.google.com/');
+  assert.equal(restartUrlFor('https://accounts.google.com/v3/signin/identifier?dsh=abc', 'https://gemini.google.com/'), 'https://gemini.google.com/');
+  assert.equal(restartUrlFor('chrome-error://x', ''), 'about:blank');
+});

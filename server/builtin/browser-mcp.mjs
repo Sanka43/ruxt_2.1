@@ -6,6 +6,8 @@
 import readline from 'readline';
 import http from 'http';
 import { randomBytes } from 'crypto';
+import { spawn } from 'child_process';
+import { findBrowserExecutable, freePort, waitForDevTools, isSignInHost, restartUrlFor } from '../services/browserLaunch.js';
 import path from 'path';
 import fs from 'fs';
 import { normalizeBrowserPolicy, checkUrl, isSensitiveClick, isSecretField, wrapUntrusted } from '../services/browserPolicy.js';
@@ -22,29 +24,83 @@ function safeJson(s) { try { return JSON.parse(s || '{}'); } catch (_) { return 
 let context = null;
 let activePage = null;
 let blockedNav = null;
+let browserHandle = null; // set when we attached to a Chrome we started ourselves
+let browserProc = null;
+let browserPort = 0;
+let browserExe = '';
+let detached = false; // true while the person has the window and nothing of ours is attached to it
+let reattaching = null;
+let lastSiteUrl = '';
+const cache = { url: '', title: '', shot: null };
 
-async function ensureContext() {
-  if (context) return context;
-  const { chromium } = await import('playwright-core');
-  fs.mkdirSync(profileDir, { recursive: true });
-  const base = { headless: policy.headless, acceptDownloads: false, viewport: null, args: ['--no-first-run', '--no-default-browser-check'] };
-  const attempts = process.env.RUXT_BROWSER_EXECUTABLE
-    ? [{ executablePath: process.env.RUXT_BROWSER_EXECUTABLE }]
-    : [{ channel: 'chrome' }, { channel: 'msedge' }];
+// Preferred: start the installed Chrome/Edge as an ordinary process and attach over the DevTools port. Nothing in
+// it says "automated", so a person can sign in (Google refuses sign-in in a test-driver launch).
+async function launchAttached(chromium) {
+  const exe = findBrowserExecutable();
+  if (!exe) return null;
+  const port = await freePort();
+  browserPort = port; browserExe = exe;
+  const args = [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profileDir}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-session-crashed-bubble', ...(policy.headless ? ['--headless=new'] : []), 'about:blank'];
+  const proc = spawn(exe, args, { stdio: 'ignore' });
+  browserProc = proc;
+  proc.on('exit', () => { if (browserProc === proc) { browserProc = null; browserHandle = null; context = null; activePage = null; detached = false; } });
+  try {
+    await waitForDevTools(port);
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    browserHandle = browser;
+    browser.on('disconnected', () => { if (browserHandle === browser) { browserHandle = null; context = null; activePage = null; } });
+    const ctx = browser.contexts()[0] || await browser.newContext();
+    try { await (await browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'deny' }); } catch (_) { /* older Chrome */ }
+    return ctx;
+  } catch (e) {
+    try { proc.kill(); } catch (_) {}
+    browserProc = null; browserHandle = null;
+    throw e;
+  }
+}
+
+// Fallback when no Chrome/Edge executable can be found by path: Playwright's own channel lookup.
+async function launchDriven(chromium) {
+  const base = { headless: policy.headless, acceptDownloads: false, viewport: null, args: ['--no-first-run', '--no-default-browser-check', '--disable-blink-features=AutomationControlled'], ignoreDefaultArgs: ['--enable-automation'] };
   let lastErr;
-  for (const extra of attempts) {
-    try { context = await chromium.launchPersistentContext(profileDir, { ...base, ...extra }); break; } catch (e) { lastErr = e; }
+  for (const extra of [{ channel: 'chrome' }, { channel: 'msedge' }]) {
+    try { return await chromium.launchPersistentContext(profileDir, { ...base, ...extra }); } catch (e) { lastErr = e; }
   }
-  if (!context) {
-    throw new Error(`No Chrome or Edge could be started (${String(lastErr?.message || lastErr).split('\n')[0]}). Install Google Chrome or Microsoft Edge.`);
+  throw new Error(`No Chrome or Edge could be started (${String(lastErr?.message || lastErr).split('\n')[0]}). Install Google Chrome or Microsoft Edge.`);
+}
+
+/** Close the browser the polite way (so cookies and the login are written to disk), then make sure it is gone. */
+async function closeBrowser() {
+  if (detached && browserProc) { try { await reattach(); } catch (_) {} }
+  const proc = browserProc;
+  const handle = browserHandle;
+  const ctx = context;
+  context = null; activePage = null; browserHandle = null; browserProc = null; detached = false;
+  if (handle) {
+    try { await (await handle.newBrowserCDPSession()).send('Browser.close'); } catch (_) {}
+    if (proc) {
+      await new Promise((resolve) => { const t = setTimeout(resolve, 5000); proc.once('exit', () => { clearTimeout(t); resolve(); }); if (proc.exitCode !== null) resolve(); });
+      try { if (proc.exitCode === null) proc.kill(); } catch (_) {}
+    }
+  } else if (ctx) {
+    await ctx.close().catch(() => {});
   }
+}
+
+// Navigation guard + page tracking for a browser context. Run again after re-attaching.
+async function installContext(ctx) {
+  context = ctx;
   // Every top-level navigation (typed, clicked, redirected) is checked, not just browser_navigate.
   // Redirects are followed by hand so the next hop is checked BEFORE any request goes to it.
-  await context.route('**/*', async (route) => {
+  // Sign-in pages of big identity providers go straight to the browser instead: re-fetching them from here would
+  // change how the request looks, and those sites turn people away for it.
+  await ctx.route('**/*', async (route) => {
     const req = route.request();
     if (!req.isNavigationRequest() || req.frame().parentFrame()) return route.continue();
     const verdict = checkUrl(req.url(), policy);
     if (!verdict.ok) { blockedNav = verdict.reason; return route.abort('blockedbyclient'); }
+    if (isSignInHost(new URL(req.url()).hostname)) return route.continue();
     let response;
     try { response = await route.fetch({ maxRedirects: 0 }); } catch (_) { return route.continue(); }
     const location = response.headers()['location'];
@@ -54,9 +110,62 @@ async function ensureContext() {
     }
     return route.fulfill({ response });
   });
-  context.on('close', () => { context = null; activePage = null; });
-  context.on('page', (p) => { activePage = p; });
-  return context;
+  ctx.on('close', () => { if (context === ctx) { context = null; activePage = null; } });
+  ctx.on('page', (p) => { activePage = p; });
+}
+
+async function ensureContext() {
+  if (detached) await reattach();
+  if (context) return context;
+  const { chromium } = await import('playwright-core');
+  fs.mkdirSync(profileDir, { recursive: true });
+  const ctx = (await launchAttached(chromium)) || (await launchDriven(chromium));
+  await installContext(ctx);
+  return ctx;
+}
+
+// ---- handing the window to the person
+// Sites such as Google turn people away when a sign-in happens in a window that automation is attached to (the
+// attachment itself is detectable). So while the person has the browser, we let go of it, and open the page again
+// in a fresh tab that nothing is attached to. Cookies live in the profile, so the login is there when we re-attach.
+
+async function detachForUser() {
+  if (policy.headless || !browserHandle || detached) return;
+  const p = activePage && !activePage.isClosed() ? activePage : null;
+  const here = p ? p.url() : '';
+  if (p) {
+    cache.url = here; cache.title = await p.title().catch(() => '');
+    try { cache.shot = await p.screenshot({ type: 'jpeg', quality: 50, timeout: 4000 }); } catch (_) {}
+    await p.goto('about:blank').catch(() => {});
+  }
+  const target = restartUrlFor(here, lastSiteUrl);
+  const handle = browserHandle;
+  browserHandle = null; context = null; activePage = null; detached = true;
+  await handle.close().catch(() => {}); // only disconnects: the browser process keeps running
+  const opener = spawn(browserExe, [`--user-data-dir=${profileDir}`, target], { stdio: 'ignore', detached: true });
+  opener.unref();
+}
+
+function reattach() {
+  if (!detached) return Promise.resolve();
+  if (reattaching) return reattaching;
+  reattaching = (async () => {
+    try {
+      const { chromium } = await import('playwright-core');
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${browserPort}`);
+      browserHandle = browser;
+      browser.on('disconnected', () => { if (browserHandle === browser) { browserHandle = null; context = null; activePage = null; } });
+      const ctx = browser.contexts()[0] || await browser.newContext();
+      detached = false;
+      await installContext(ctx);
+      const pages = ctx.pages().filter((x) => !x.isClosed());
+      activePage = [...pages].reverse().find((x) => x.url() && x.url() !== 'about:blank') || pages[pages.length - 1] || await ctx.newPage();
+    } catch (e) {
+      detached = false; browserHandle = null; context = null; activePage = null;
+      throw new Error('The browser window was closed while you had it. Start the step again.');
+    } finally { reattaching = null; }
+  })();
+  return reattaching;
 }
 
 async function page() {
@@ -150,6 +259,7 @@ async function takeSnapshot() {
     }
   }
   refMeta = snap.meta;
+  try { const h = new URL(snap.url); if (/^https?:$/.test(h.protocol) && !isSignInHost(h.hostname)) lastSiteUrl = snap.url; } catch (_) {}
   const header = `Page: ${snap.title || '(no title)'}\nURL: ${snap.url}\nInteractive elements: ${snap.total} (use the [eN] ref in click/type/select)\n`;
   const needsUser = [];
   if (Object.values(snap.meta).some((m) => m.type === 'password')) needsUser.push('a login form (password field)');
@@ -214,10 +324,12 @@ async function gate() {
 const CONTROL = {
   async ruxt_ctl_status() {
     let url = '', title = '';
-    if (context && activePage && !activePage.isClosed()) { url = activePage.url(); title = await activePage.title().catch(() => ''); }
-    return text(JSON.stringify({ open: !!context, url, title, mode: control.mode, waiting: control.waiting ? { message: control.waiting.message, since: control.waiting.since } : null, actions: control.actions.slice(-40) }));
+    if (detached) { url = cache.url; title = cache.title; }
+    else if (context && activePage && !activePage.isClosed()) { url = activePage.url(); title = await activePage.title().catch(() => ''); }
+    return text(JSON.stringify({ open: !!context || detached, url, title, mode: control.mode, waiting: control.waiting ? { message: control.waiting.message, since: control.waiting.since } : null, actions: control.actions.slice(-40) }));
   },
   async ruxt_ctl_screenshot() {
+    if (detached && cache.shot) return { content: [{ type: 'image', data: cache.shot.toString('base64'), mimeType: 'image/jpeg' }] };
     if (!context || !activePage || activePage.isClosed()) return fail('no page');
     const buf = await activePage.screenshot({ type: 'jpeg', quality: 50, timeout: 4000 });
     return { content: [{ type: 'image', data: buf.toString('base64'), mimeType: 'image/jpeg' }] };
@@ -226,13 +338,13 @@ const CONTROL = {
     if (!['agent', 'paused', 'user'].includes(mode)) return fail('mode must be agent, paused or user');
     control.mode = mode;
     if (mode === 'agent' && control.waiting) control.waiting.done = true; // "I'm done, continue"
-    if (mode === 'user' && activePage && !activePage.isClosed()) await activePage.bringToFront().catch(() => {});
+    if (mode === 'user') { if (activePage && !activePage.isClosed()) await activePage.bringToFront().catch(() => {}); await detachForUser(); }
+    else await reattach();
     return text(`mode ${mode}`);
   },
   async ruxt_ctl_stop() {
     control.stopped = true; control.mode = 'agent'; control.waiting = null;
-    if (context) { await context.close().catch(() => {}); }
-    context = null; activePage = null;
+    await closeBrowser();
     return text('stopped');
   }
 };
@@ -264,7 +376,7 @@ const TOOLS = [
   { name: 'browser_tabs', description: 'List, switch to, or close tabs.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'switch', 'close'] }, index: { type: 'number' } }, required: ['action'] } },
   { name: 'browser_get_text', description: 'Return all readable text of the page (long articles). Use browser_snapshot to act, this to read.', inputSchema: { type: 'object', properties: {} } },
   { name: 'browser_screenshot', description: 'Take a screenshot of the visible page, for charts, images and layouts the text snapshot cannot show.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'browser_wait_for_user', description: 'Hand the browser to the user and wait for them to finish: logging in, CAPTCHA, payment, 2-step codes, or any step you should not do yourself. The window comes to the front and the app shows an "I\'m done, continue" button. If the result says STILL WAITING, call this tool again with the same message; do nothing else meanwhile. When it says the user is done, read the page and continue the task. Never ask for their password in chat.', inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'What the user should do, in plain words' }, minutes: { type: 'number', description: 'Give up after this long, default 15, max 60' } }, required: ['message'] } },
+  { name: 'browser_wait_for_user', description: 'Hand the browser to the user and wait for them to finish: logging in, CAPTCHA, payment, 2-step codes, or any step you should not do yourself. If a site needs an account, call this right away: do NOT click its Sign in / Log in button yourself (the person starts the sign-in in a clean window, which big sites require). The window comes to the front and the app shows an "I\'m done, continue" button. If the result says STILL WAITING, call this tool again with the same message; do nothing else meanwhile. When it says the user is done, read the page and continue the task. Never ask for their password in chat.', inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'What the user should do, in plain words' }, minutes: { type: 'number', description: 'Give up after this long, default 15, max 60' } }, required: ['message'] } },
   { name: 'browser_close', description: 'Close the browser. The login session is kept for next time.', inputSchema: { type: 'object', properties: {} } }
 ];
 
@@ -290,6 +402,7 @@ const HANDLERS = {
     }
     await settle(p);
     if (blockedNav) return fail(`Blocked: a redirect led to a site that is not allowed (${blockedNav})`);
+    try { const h = new URL(url); if (!isSignInHost(h.hostname)) lastSiteUrl = url; } catch (_) {}
     return text(await takeSnapshot());
   },
 
@@ -391,8 +504,8 @@ const HANDLERS = {
   },
 
   async browser_wait_for_user({ message, minutes }) {
-    const p = await page();
-    await p.bringToFront().catch(() => {});
+    if (!control.waiting) await detachForUser(); // first call only: the person gets a window nothing is attached to
+    if (!detached) { const p = await page(); await p.bringToFront().catch(() => {}); }
     if (!control.waiting) {
       const mins = Math.min(60, Math.max(1, Number(minutes) || 15));
       control.waiting = { message: String(message).slice(0, 300), since: Date.now(), done: false, deadline: Date.now() + mins * 60_000 };
@@ -401,21 +514,22 @@ const HANDLERS = {
     const w = control.waiting;
     const sliceEnd = Date.now() + WAIT_SLICE_MS;
     while (Date.now() < sliceEnd && !w.done && !control.stopped && Date.now() < w.deadline) await new Promise((r) => setTimeout(r, 400));
-    if (control.stopped) { control.stopped = false; control.waiting = null; control.mode = 'agent'; return fail('The user pressed Stop. End this task now; do not retry or continue. Tell the user you stopped.'); }
+    if (control.stopped) { control.stopped = false; control.waiting = null; control.mode = 'agent'; await reattach().catch(() => {}); return fail('The user pressed Stop. End this task now; do not retry or continue. Tell the user you stopped.'); }
     if (w.done) {
       control.waiting = null; control.mode = 'agent';
+      await reattach();
       return text(`The user says they are done. Read the page and continue the task.\n\n${await takeSnapshot()}`);
     }
     if (Date.now() >= w.deadline) {
       control.waiting = null; control.mode = 'agent';
+      await reattach().catch(() => {});
       return fail('The user did not finish in time. Stop here, tell the user what is waiting for them, and that they can ask you to continue.');
     }
     return text('STILL WAITING for the user. Call browser_wait_for_user again with the same message to keep waiting. Do not use other browser tools meanwhile.');
   },
 
   async browser_close() {
-    if (context) { await context.close().catch(() => {}); }
-    context = null; activePage = null;
+    await closeBrowser();
     return text('Browser closed.');
   }
 };
@@ -512,6 +626,6 @@ startControlChannel();
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => { try { handle(JSON.parse(line)); } catch (_) { /* ignore junk */ } });
-const bye = async () => { try { await context?.close(); } catch (_) {} process.exit(0); };
+const bye = async () => { try { await closeBrowser(); } catch (_) {} process.exit(0); };
 process.on('SIGTERM', bye);
 rl.on('close', bye);

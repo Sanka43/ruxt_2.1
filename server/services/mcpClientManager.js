@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { relayEnv } from './hostRelay.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -261,7 +262,7 @@ class McpClientManager {
    * Turns a manifest mcpServers entry into something launchable: expands ${agentDir}/${workspace}, and for a
    * built-in server (e.g. the browser) points at RuXt's own script, passing the agent's permissions as env.
    */
-  resolveServerConf(agentSlug, key, conf) {
+  resolveServerConf(agentSlug, key, conf, { hostRuns = false } = {}) {
     const agentDir = this.resolveAgentDir(agentSlug);
     const userProfile = process.env.USERPROFILE || '';
     const workspace = path.join(userProfile, '.ruxt', 'workspace');
@@ -277,7 +278,9 @@ class McpClientManager {
         env: {
           ELECTRON_RUN_AS_NODE: '1',
           RUXT_BROWSER_POLICY: JSON.stringify(manifest.permissions?.browser || {}),
-          RUXT_BROWSER_PROFILE: path.join(dataDir, 'browser-profiles', agentSlug.replace(/[^a-z0-9_-]/gi, '_'))
+          RUXT_BROWSER_PROFILE: path.join(dataDir, 'browser-profiles', agentSlug.replace(/[^a-z0-9_-]/gi, '_')),
+          // the AI host launches this server itself: it must ask RuXt for approval before each call
+          ...(hostRuns ? relayEnv(agentSlug) : {})
         },
         timeoutMs: 11 * 60_000 // browser_wait_for_user can wait for a person
       };
@@ -313,7 +316,7 @@ class McpClientManager {
 
     const acpList = [];
     for (const [key, raw] of Object.entries(mcpServers)) {
-      const conf = this.resolveServerConf(agentSlug, key, raw);
+      const conf = this.resolveServerConf(agentSlug, key, raw, { hostRuns: true });
       if (!validateMcpServerConfig(conf, agentDir).ok) continue;
       acpList.push({
         id: `${agentSlug}-${key}`,
@@ -338,7 +341,7 @@ class McpClientManager {
     const config = { mcpServers: {} };
     const allowedTools = [];
     for (const [key, raw] of Object.entries(mcpServers)) {
-      const resolved = this.resolveServerConf(agentSlug, key, raw);
+      const resolved = this.resolveServerConf(agentSlug, key, raw, { hostRuns: true });
       if (!validateMcpServerConfig(resolved, agentDir).ok) continue;
       config.mcpServers[key] = { command: resolved.command || 'python', args: resolved.args, env: resolved.env || {} };
       allowedTools.push(`mcp__${key}`); // whole server, nothing else (no Bash/Write)

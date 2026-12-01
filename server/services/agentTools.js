@@ -180,6 +180,20 @@ function audit(agentSlug, tool, args, outcome) {
 }
 
 /**
+ * Applies the manifest's approval policy to one tool call: never | first-use | always.
+ * Used by the normal tool loop and by the relay for servers an AI host launches itself.
+ */
+export async function authorizeTool(agentSlug, tool, args = {}) {
+  const policy = getToolPolicy(agentSlug, tool);
+  if (policy === 'never' || (policy === 'first-use' && isToolGranted(agentSlug, tool))) return { approved: true, policy };
+  const approved = await requestToolApproval({ agentSlug, tool, args, policy });
+  if (approved && policy === 'first-use') grantTool(agentSlug, tool);
+  return { approved, policy };
+}
+
+export function auditToolCall(agentSlug, tool, args, outcome) { audit(agentSlug, tool, args, outcome); }
+
+/**
  * Run one MCP tool call for an agent.
  * @returns {{ text: string, isError: boolean, denied?: boolean }}
  */
@@ -199,17 +213,14 @@ async function executeAgentToolInner(agentSlug, tool, args = {}) {
   const started = Date.now();
   const policy = getToolPolicy(agentSlug, tool);
 
-  if (policy !== 'never' && !(policy === 'first-use' && isToolGranted(agentSlug, tool))) {
-    const approved = await requestToolApproval({ agentSlug, tool, args, policy });
-    if (!approved) {
-      audit(agentSlug, tool, args, { status: 'denied', policy, ms: Date.now() - started });
-      return {
-        text: `The user did not approve running ${tool}. Do not retry it; tell the user it was not run and ask how to proceed.`,
-        isError: true,
-        denied: true
-      };
-    }
-    if (policy === 'first-use') grantTool(agentSlug, tool);
+  const gate = await authorizeTool(agentSlug, tool, args);
+  if (!gate.approved) {
+    audit(agentSlug, tool, args, { status: 'denied', policy, ms: Date.now() - started });
+    return {
+      text: `The user did not approve running ${tool}. Do not retry it; tell the user it was not run and ask how to proceed.`,
+      isError: true,
+      denied: true
+    };
   }
 
   try {

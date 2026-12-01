@@ -178,6 +178,21 @@ function summarize(name, args) {
   }
 }
 
+// When an AI host launched this server, RuXt's approval prompt is not in the call path, so ask RuXt here.
+// No answer (server down, token wrong, timeout) means no.
+async function hostAuthorize(tool, args) {
+  const url = process.env.RUXT_APPROVAL_URL;
+  if (!url) return true;
+  try {
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: process.env.RUXT_HOST_TOKEN, agentSlug: process.env.RUXT_AGENT_SLUG, tool, args }),
+      signal: AbortSignal.timeout(150_000)
+    });
+    return res.ok && (await res.json()).approved === true;
+  } catch (_) { return false; }
+}
+
 async function gate() {
   const until = Date.now() + WAIT_FOR_RESUME_MS;
   while (control.mode !== 'agent' && !control.stopped && Date.now() < until) await new Promise((r) => setTimeout(r, 400));
@@ -419,6 +434,9 @@ async function handle(msg) {
       }
       const fn = HANDLERS[params?.name];
       if (!fn) return send({ jsonrpc: '2.0', id, result: fail(`Unknown tool ${params?.name}`) });
+      if (!(await hostAuthorize(params.name, params.arguments || {}))) {
+        return send({ jsonrpc: '2.0', id, result: fail(`The user did not approve ${params.name}. Do not retry it; tell the user it was not run and ask how to proceed.`) });
+      }
       const blocked = await gate();
       if (blocked) return send({ jsonrpc: '2.0', id, result: blocked });
       const entry = { n: ++control.seq, tool: params.name, summary: summarize(params.name, params.arguments), status: 'running', at: Date.now() };

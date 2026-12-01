@@ -2739,7 +2739,7 @@ export default function App() {
                             <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 truncate mt-0.5">
                               {agent.role}
                             </p>
-                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-amber-500 font-medium">
+                            <div className={`flex items-center gap-1.5 mt-1 text-[11px] text-amber-500 font-medium${agent.reviews > 0 ? '' : ' hidden'}`}>
                               <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                               <span>{agent.rating}</span>
                               <span className="text-slate-400 dark:text-slate-500">({agent.reviews} reviews)</span>

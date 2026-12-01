@@ -8,6 +8,7 @@ import { sha256, describePermissions } from '../services/packageMeta.js';
 import { validateAgentManifest } from '../services/manifestValidator.js';
 import db from '../db.js';
 import { invalidateAgentsCache } from './agents.js';
+import { loadRemoteCatalog, downloadRemotePackage, assertRemotePackageSafe } from '../services/remoteCatalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,13 +126,41 @@ function packAgent(slug) {
   return outPackage;
 }
 
-// 1. List all catalog agents + custom installed agents with installation status
-router.get('/agents', (req, res) => {
+const remoteCacheFile = path.join(writableDataDir, 'remote-catalog.json');
+const remotePackagesDir = path.join(writableDataDir, 'remote-packages');
+
+// 1. List all catalog agents + remote catalog agents + custom installed agents with installation status
+router.get('/agents', async (req, res) => {
   try {
     const list = CATALOG.map(item => ({
       ...item,
       isInstalled: isAgentInstalled(item.slug)
     }));
+
+    // Agents published in the remote catalog (GitHub Pages). Offline or failing is fine: we just list the bundled ones.
+    const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile, force: req.query.refresh === '1' });
+    for (const r of remote.agents) {
+      if (list.some(a => a.slug === r.slug)) continue;
+      list.push({
+        slug: r.slug,
+        name: r.name,
+        role: r.role,
+        headline: r.headline,
+        category: r.category,
+        experience: 'Catalog',
+        isLeader: false,
+        isRemote: true,
+        rating: null,
+        reviews: 0,
+        avatar: r.avatar || '/ruxt-logo.png',
+        bio: r.bio,
+        skills: r.tags.length ? r.tags : ['Task Execution'],
+        packageFile: `${r.slug}.ruxt`,
+        version: r.version,
+        featured: false,
+        isInstalled: isAgentInstalled(r.slug)
+      });
+    }
 
     // Discover any custom or dynamically built agents in agentsDir
     if (fs.existsSync(agentsDir)) {
@@ -180,7 +209,12 @@ router.get('/agents', (req, res) => {
       }
     }
 
-    res.json({ success: true, count: list.length, agents: list });
+    res.json({
+      success: true,
+      count: list.length,
+      agents: list,
+      remoteCatalog: { source: remote.source, count: remote.agents.length, error: remote.error || null }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -251,7 +285,8 @@ router.get('/permissions/:slug', (req, res) => {
 });
 
 // 3. Install agent from local package archive
-router.post('/install', (req, res) => {
+router.post('/install', async (req, res) => {
+  let fromRemote = false;
   try {
     const { slug } = req.body;
     if (!isValidSlug(slug)) {
@@ -279,6 +314,20 @@ router.post('/install', (req, res) => {
         }
       }
       if (packagePath) break;
+    }
+
+    // Not bundled: look in the remote catalog and download it (size-capped, SHA-256 verified).
+    if (!packagePath) {
+      const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile });
+      const entry = remote.agents.find(a => a.slug === slug);
+      if (entry) {
+        try {
+          packagePath = await downloadRemotePackage(entry, path.join(remotePackagesDir, `${slug}-${entry.sha256.slice(0, 12)}.ruxt`));
+          fromRemote = true;
+        } catch (dlErr) {
+          return res.status(502).json({ success: false, error: `Download failed: ${dlErr.message}` });
+        }
+      }
     }
 
     if (!packagePath) {
@@ -319,6 +368,15 @@ router.post('/install', (req, res) => {
       try {
         manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
       } catch (_) {}
+    }
+
+    if (fromRemote) {
+      const verdict = validateAgentManifest(manifest, targetDir);
+      const problems = [...verdict.errors, ...assertRemotePackageSafe(targetDir, manifest, slug)];
+      if (problems.length) {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+        return res.status(422).json({ success: false, error: `Package rejected: ${problems.join('; ')}` });
+      }
     }
 
     const catalogEntry = CATALOG.find(c => c.slug === slug) || {};

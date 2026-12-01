@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Globe, Pause, Play, Hand, Square, ChevronDown, ChevronUp, Check, X, Loader2, BellRing } from 'lucide-react';
 
 // Floating live view for agents that are driving a browser (the built-in browser tools).
+// Only appears while a browser window is open (or an agent is waiting for the person).
 // Shows what the agent is doing step by step, a preview of the page, and the user's controls:
 // Pause / Resume, Take over / Hand back, Stop. Nothing renders while no agent has a browser open.
 
@@ -35,7 +36,8 @@ export default function BrowserLivePanel() {
         if (res.ok) next = (await res.json()).sessions || [];
       } catch (_) { /* server restarting */ }
       if (!alive) return;
-      setSessions(next);
+      // an agent whose browser is closed (or was never opened) has nothing to show, unless it is waiting for the person
+      setSessions(next.filter((x) => x.open || x.waiting));
       timer = setTimeout(poll, next.length ? 1200 : 3000);
     };
     poll();

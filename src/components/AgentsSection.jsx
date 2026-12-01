@@ -25,7 +25,9 @@ import {
   FolderOpen,
   Info,
   Edit3,
-  ArrowUpRight
+  ArrowUpRight,
+  TrendingUp,
+  UserMinus
 } from 'lucide-react';
 
 function SectionAgentAvatar({ agent }) {
@@ -520,94 +522,62 @@ export default function AgentsSection({
         </div>
       </div>
 
-      {/* CORE LEADER HERO CARD (RuXt) */}
+      {/* CORE LEADER CARD (RuXt): same compact layout as the specialist cards */}
       {leaderAgent && (!searchQuery || leaderAgent.name.toLowerCase().includes(searchQuery.toLowerCase()) || leaderAgent.role.toLowerCase().includes(searchQuery.toLowerCase())) && (
-        <div className="p-6 rounded-3xl bg-gradient-to-r from-indigo-950 via-purple-950/50 to-slate-900 border border-amber-500/40 shadow-xl relative overflow-hidden group">
-          {/* Subtle Ambient Glow */}
-          <div className="absolute -top-16 -right-16 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div
+          onClick={() => handleInspectAgent(leaderAgent)}
+          className="group relative rounded-2xl p-3 sm:p-3.5 bg-white dark:bg-slate-900 border border-amber-500/40 hover:border-amber-400/70 shadow-2xs hover:shadow-md transition-all duration-150 flex items-stretch gap-3 sm:gap-3.5 cursor-pointer"
+        >
+          {/* Left: Avatar */}
+          <div className="relative shrink-0">
+            <div className="w-16 h-16 sm:w-18 sm:h-18 lg:w-20 lg:h-20 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center select-none border border-amber-500/40">
+              <img
+                src={leaderAgent.avatar || '/agent-avatars/ruxt.png'}
+                alt={leaderAgent.name}
+                className="w-full h-full object-cover"
+                onError={(e) => { e.target.src = '/agent-avatars/ruxt.png'; }}
+              />
+            </div>
+            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-500 text-slate-950 text-[10px] flex items-center justify-center font-bold shadow" title="Core Leader">
+              👑
+            </span>
+          </div>
 
-          <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 relative z-10">
-            <div className="flex items-start sm:items-center gap-4">
-              <div className="relative shrink-0">
-                <img
-                  src={leaderAgent.avatar || '/agent-avatars/ruxt.png'}
-                  alt={leaderAgent.name}
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover ring-4 ring-amber-400/50 shadow-xl bg-slate-800"
-                  onError={(e) => { e.target.src = '/agent-avatars/ruxt.png'; }}
-                />
-                <span className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-amber-500 text-slate-950 text-xs flex items-center justify-center font-bold shadow-lg" title="Core Leader">
-                  👑
-                </span>
+          {/* Right: Content */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+            <div>
+              <div className="text-[9px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400/90 truncate font-semibold">
+                CORE TEAM LEADER & ORCHESTRATOR • v{leaderAgent.version || '2.1.0'}
               </div>
-
-              <div>
-                <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <h3 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
-                    <span>{leaderAgent.name}</span>
-                    <button
-                      type="button"
-                      onClick={handleOpenRenameLeader}
-                      className="p-1 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800/80 transition cursor-pointer"
-                      title={`Rename Leader (${leaderAgent.name})`}
-                    >
-                      <Edit3 className="w-4 h-4 text-amber-400" />
-                    </button>
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold tracking-wider">
-                    CORE TEAM LEADER & ORCHESTRATOR
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 text-[10px] font-mono">
-                    v{leaderAgent.version || '2.1.0'}
-                  </span>
-                </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed max-w-2xl line-clamp-2 sm:line-clamp-none">
-                  {leaderAgent.description || 'Central orchestrator of RuXt Local Engine. Coordinates specialist agents, plans multi-stage projects, distributes tasks, and enforces deliverable quality.'}
-                </p>
-
-                {/* Key Leader Tags */}
-                <div className="flex flex-wrap gap-1.5 mt-2.5">
-                  {[
-                    'Team Leadership',
-                    'Task Orchestration',
-                    'Multi-Agent Workflow',
-                    'Quality Assurance'
-                  ].map(skill => (
-                    <span key={skill} className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-700/80 text-[10px] text-slate-300 font-medium">
-                      {skill}
-                    </span>
-                  ))}
-                </div>
-              </div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5 flex items-center gap-1.5">
+                <span className="truncate">{leaderAgent.name}</span>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleOpenRenameLeader(); }}
+                  className="p-0.5 rounded text-slate-400 hover:text-amber-400 transition cursor-pointer"
+                  title={`Rename Leader (${leaderAgent.name})`}
+                >
+                  <Edit3 className="w-3 h-3" />
+                </button>
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-relaxed">
+                {leaderAgent.description || 'Central orchestrator of RuXt Local Engine. Coordinates specialist agents, plans multi-stage projects, distributes tasks, and enforces deliverable quality.'}
+              </p>
             </div>
 
-            {/* Leader Action Controls */}
-            <div className="flex items-center gap-2 w-full lg:w-auto justify-end pt-2 lg:pt-0 border-t border-slate-800/80 lg:border-none">
-              <button
-                type="button"
-                onClick={() => handleInspectAgent(leaderAgent)}
-                className="px-4 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition flex items-center gap-2 shadow-xs"
-              >
-                <Eye className="w-4 h-4 text-indigo-400" />
-                <span>Inspect Persona</span>
-              </button>
+            <div className="mt-2 pt-1 flex items-center justify-between">
+              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 flex items-center gap-0.5 transition">
+                <span>Inspect persona</span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition" />
+              </div>
 
-              <button
-                type="button"
-                onClick={handleOpenRenameLeader}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-bold transition shadow-md shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
-                title="Rename Core Leader"
-              >
-                <Edit3 className="w-4 h-4 text-slate-950" />
-                <span>Rename Leader</span>
-              </button>
-
-              <div 
-                className="px-3 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-500 text-xs font-medium flex items-center gap-1.5 cursor-not-allowed select-none"
+              <div
+                className="flex items-center gap-1 text-[11px] text-slate-500 select-none"
                 title="RuXt is the Core Engine Leader and cannot be uninstalled."
+                onClick={(e) => e.stopPropagation()}
               >
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                <span className="hidden sm:inline">Protected</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Protected</span>
               </div>
             </div>
           </div>
@@ -808,9 +778,8 @@ export default function AgentsSection({
           </div>
         )}
 
-        {/* Specialist Agents Grid */}
-        {/* auto-fill by container width: this lives in a modal, so viewport breakpoints made the cards far too narrow */}
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 sm:gap-3.5">
+        {/* Specialist Agents: compact cards, one per row */}
+        <div className="flex flex-col gap-3">
           {specialistAgents.map((agent) => {
             const category = agent.manifest?.category || agent.category || 'Engineering';
             const roleText = (agent.role || category).toUpperCase();
@@ -830,23 +799,17 @@ export default function AgentsSection({
                 {/* Right: Content & Action Link */}
                 <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                   <div>
-                    {/* Category / Role Subtitle */}
                     <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate font-semibold">
                       {subtitle}
                     </div>
-
-                    {/* Agent Name */}
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition mt-0.5">
                       {agent.name}
                     </h4>
-
-                    {/* Short Description */}
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-relaxed">
                       {agent.description || `Specialist agent workspace for ${agent.name}`}
                     </p>
                   </div>
 
-                  {/* Bottom Bar: Inspect agent ↗ + Quick actions */}
                   <div className="mt-2 pt-1 flex items-center justify-between">
                     <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 flex items-center gap-0.5 transition">
                       <span>Inspect agent</span>
@@ -854,24 +817,26 @@ export default function AgentsSection({
                     </div>
 
                     <div
-                      className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="flex items-center gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
                         type="button"
                         onClick={() => handleEditClick(agent)}
-                        title="Edit in Studio"
-                        className="p-1 rounded-md text-slate-400 hover:text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                        title="Skill up this agent in Studio"
+                        className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer transition"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <TrendingUp className="w-3.5 h-3.5" />
+                        <span>Skill up</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRequestDelete(agent)}
-                        title="Uninstall Agent"
-                        className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
+                        title="Remove this agent from your fleet"
+                        className="px-2 py-1 rounded-lg text-[11px] font-medium text-rose-500/90 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/30 flex items-center gap-1 cursor-pointer transition"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <UserMinus className="w-3.5 h-3.5" />
+                        <span>Remove</span>
                       </button>
                     </div>
                   </div>

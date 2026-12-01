@@ -2530,6 +2530,7 @@ export default function App() {
             handleTestConnection={handleTestConnection}
             initialCategory={settingsCategory}
             agents={agents}
+            onRefreshAgents={fetchAllData}
             ruxtLeader={ruxtLeader}
             onEditAgent={handleOpenEditAgent}
             tasks={tasks}
@@ -4597,6 +4598,7 @@ export default function App() {
               handleTestConnection={handleTestConnection}
               initialCategory={settingsCategory}
               agents={agents}
+              onRefreshAgents={fetchAllData}
               ruxtLeader={ruxtLeader}
               onEditAgent={handleOpenEditAgent}
               tasks={tasks}

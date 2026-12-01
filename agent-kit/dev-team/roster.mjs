@@ -1,5 +1,5 @@
 // Software-development team roster. Each entry becomes its own agent package under agents/<slug>/
-// (run: node agent-kit/new-dev-agent.mjs --all). The packages are the source of truth once generated;
+// (run: node agent-kit/new-team-agent.mjs --team dev --all). The packages are the source of truth once generated;
 // this file only exists so the team can be regenerated or extended consistently.
 //
 // Persona structure follows msitarzewski/agency-agents (identity, mission, critical rules, deliverables,
@@ -390,4 +390,28 @@ export const ROSTER = [
     ],
     skillsSh: []
   }
+];
+
+// Team-level settings used by agent-kit/new-team-agent.mjs
+export const TEAM_TITLE = 'Dev Team';
+export const TEAM_DESC = 'a software-development team';
+export const TEAM_NOTE = '';
+export const CATEGORY = 'Engineering';
+export const WORK_DIR = 'docs';
+export const VERIFY_LINE = 'Only claim something is done or passing if you verified it (a command result, a file you read back).';
+export const EXTRA_MEMBERS = [
+  '| Julian Vance | Senior Frontend Developer | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/API.md` | UI code |'
+];
+export const FLOW = `1. **Priya Anand** writes the PRD and backlog.
+2. **Marcus Hale** writes the architecture (reads the PRD).
+3. In parallel: **Sofia Marin** (API), **Daniel Okafor** (schema), **Julian Vance** (UI).
+4. **Tomás Rivera** writes and runs tests; **Ingrid Falk** threat-models and audits.
+5. **Hannah Weiss** reviews; blockers go back to the owner through Priya.
+6. **Kenji Mori** sets up CI/CD and deploy; **Leo Chen** writes docs.
+7. **Priya Anand** checks acceptance criteria and reports delivery.`;
+export const RULES = [
+  'Pass work through the files above, never by assumption.',
+  'Do not claim success without a verification (test run, command output, file read back).',
+  'Destructive or production-affecting actions (data deletion, deploys) need explicit user approval.',
+  'Missing or conflicting inputs: stop and report, do not guess.'
 ];

@@ -49,18 +49,13 @@ async function runTests() {
   const marketData = await resMarketplace.json();
   assert.strictEqual(marketData.success, true);
 
-  const ruxtMarket = marketData.agents.find(a => a.slug === 'ruxt');
-  assert.ok(ruxtMarket, 'RuXt must be in marketplace catalog');
-  assert.strictEqual(ruxtMarket.isInstalled, true, 'RuXt must show as installed');
-
-  const julianMarket = marketData.agents.find(a => a.slug === 'julian-vance');
-  assert.ok(julianMarket, 'Julian Vance must be in marketplace catalog');
-  assert.strictEqual(julianMarket.isInstalled, false, 'Julian Vance must NOT be installed on fresh PC');
-
-  const damonMarket = marketData.agents.find(a => a.slug === 'damon-cole');
-  assert.ok(damonMarket, 'Damon Cole must be in marketplace catalog');
-  assert.strictEqual(damonMarket.isInstalled, false, 'Damon Cole must NOT be installed on fresh PC');
-  console.log('✓ Marketplace correctly marks RuXt as installed and specialists as not installed.');
+  // The marketplace lists only the remote (GitHub) catalog: the old built-in agents are gone,
+  // and the RuXt leader is a system agent, not something to hire.
+  for (const slug of ['ruxt', 'julian-vance', 'damon-cole', 'donald-trump-supervisor', 'blender-agent']) {
+    assert.ok(!marketData.agents.some(a => a.slug === slug), `${slug} must not be listed in the marketplace`);
+  }
+  assert.ok(marketData.agents.every(a => a.isRemote || a.isCustom), 'Only remote-catalog or custom agents may be listed');
+  console.log('✓ Marketplace lists only remote-catalog agents.');
 
   // Test 4: Install a specialist from package
   console.log('\n--- Test 4: Install specialist (Julian Vance) from package ---');

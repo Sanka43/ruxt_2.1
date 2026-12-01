@@ -87,6 +87,7 @@ test('remote catalog agents are listed and flagged', { skip }, async () => {
   assert.equal(good.isInstalled, false);
   assert.equal(data.remoteCatalog.source, 'network');
   assert.equal(data.agents.some((a) => a.slug === 'rc-code'), false, 'code-running agents are website-download only');
+  assert.equal(data.agents.some((a) => ['ruxt', 'julian-vance', 'donald-trump-supervisor', 'blender-agent'].includes(a.slug)), false, 'the old built-in catalog is no longer listed');
 });
 
 test('installing a remote agent downloads, verifies and installs it', { skip }, async () => {

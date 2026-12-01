@@ -53,7 +53,8 @@ function resolvePackagesDir() {
   for (const cand of candidates) {
     if (fs.existsSync(cand)) return cand;
   }
-  return path.join(bundledAgentsDir, 'packages');
+  // The bundle no longer ships agents/packages; fall back to a writable per-user dir.
+  return path.join(userAgentsDir, 'packages');
 }
 
 const packagesDir = resolvePackagesDir();
@@ -132,12 +133,9 @@ const remotePackagesDir = path.join(writableDataDir, 'remote-packages');
 // 1. List all catalog agents + remote catalog agents + custom installed agents with installation status
 router.get('/agents', async (req, res) => {
   try {
-    const list = CATALOG.map(item => ({
-      ...item,
-      isInstalled: isAgentInstalled(item.slug)
-    }));
-
-    // Agents published in the remote catalog (GitHub Pages). Offline or failing is fine: we just list the bundled ones.
+    // The marketplace lists only what the remote catalog (GitHub Pages) publishes, plus agents the
+    // user built locally. The old built-in CATALOG is no longer shown. Offline means no remote agents.
+    const list = [];
     const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile, force: req.query.refresh === '1' });
     for (const r of remote.agents) {
       if (list.some(a => a.slug === r.slug)) continue;
@@ -169,9 +167,9 @@ router.get('/agents', async (req, res) => {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const slug = entry.name;
-        if (slug.startsWith('.') || slug === 'packages') continue;
-        
-        // If already in CATALOG list, skip
+        if (slug.startsWith('.') || slug === 'packages' || slug === 'ruxt') continue;
+
+        // If already listed from the remote catalog, skip
         if (list.some(a => a.slug === slug)) continue;
 
         const targetDir = path.join(agentsDir, slug);

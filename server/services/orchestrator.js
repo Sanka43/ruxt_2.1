@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { generateAIResponse } from './aiProvider.js';
+import { agentRunsForReal, runRealStep } from './stepRunner.js';
 import { reviewDeliverable } from './supervisorEngine.js';
 
 /**
@@ -1134,11 +1135,31 @@ export async function executeTaskStep({ taskId, settings = {} }) {
       priorDeliverables.map(p => `> - **From ${p.agent_id}:** ${p.title.replace(/^\[.*?\]\s*/, '')}`).join('\n')
     : '';
 
-  // Generate context-aware deliverable
+  // An agent with tools of its own (e.g. the browser) really does the step; nothing is invented if it cannot.
   let deliverable = '';
   const titleLower = task.title.toLowerCase();
+  let realStep = null;
+  if (agentRunsForReal(agentSlug)) {
+    try {
+      const priorSteps = task.boardroom_id
+        ? db.prepare(`SELECT title, agent_id, deliverable_output FROM tasks WHERE boardroom_id = ? AND status = 'done' AND order_index < ? ORDER BY order_index ASC`).all(task.boardroom_id, task.order_index)
+        : [];
+      realStep = await runRealStep({ task: { ...task, agent_id: agentSlug }, agent, prior: priorSteps, settings });
+      deliverable = realStep.deliverable;
+    } catch (err) {
+      // put the task back where it was, say why, and let the caller see the failure
+      db.prepare('UPDATE tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(task.status || 'pending', taskId);
+      try {
+        db.prepare("INSERT INTO activity_logs (type, message, details) VALUES ('step_failed', ?, ?)").run(
+          `${agentSlug} could not finish "${String(task.title).slice(0, 80)}"`, JSON.stringify({ taskId, error: String(err.message).slice(0, 400) }));
+      } catch (_) {}
+      throw new Error(`${agent.name} could not finish this step: ${err.message}`);
+    }
+  }
 
-  if (titleLower.includes('frontend') || titleLower.includes('ui') || agentSlug === 'julian-vance') {
+  if (realStep) {
+    // real output already in `deliverable`
+  } else if (titleLower.includes('frontend') || titleLower.includes('ui') || agentSlug === 'julian-vance') {
     deliverable = 
       `### 🎨 [DELIVERABLE by ${agent.name}] Responsive Component Suite\n\n` +
       `- **Layout Framework:** Fully responsive Semantic HTML5 + Tailwind CSS 3.4.\n` +

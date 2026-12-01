@@ -217,10 +217,11 @@ const SNAPSHOT_FN = () => {
       el.setAttribute('data-ruxt-ref', ref);
       const tag = el.tagName.toLowerCase();
       const type = (el.getAttribute('type') || '').toLowerCase();
-      const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'input' ? (type || 'text') : tag);
+      const editable = !!el.isContentEditable && tag !== 'input' && tag !== 'textarea';
+      const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'input' ? (type || 'text') : editable ? 'textbox' : tag);
       const name = labelOf(el);
       meta[ref] = {
-        role, name, type: tag === 'button' ? (type || 'submit') : type, tag,
+        role, name, editable, type: tag === 'button' ? (type || 'submit') : type, tag,
         autocomplete: el.getAttribute('autocomplete') || '', label: el.labels && el.labels[0] ? clip(el.labels[0].innerText) : '',
         id: el.id || '', href: tag === 'a' ? el.getAttribute('href') || '' : '', inForm: !!el.closest('form')
       };
@@ -429,9 +430,21 @@ const HANDLERS = {
     if (isSecretField(el)) {
       return fail('This is a password, card or verification-code field. I never type those. Use browser_wait_for_user so the user can enter it themselves.');
     }
-    if (!['input', 'textarea'].includes(el.tag) && el.role !== 'combobox') return fail(`${el.role} "${el.name}" is not a text field`);
+    if (!['input', 'textarea'].includes(el.tag) && !el.editable && !['combobox', 'textbox'].includes(el.role)) return fail(`${el.role} "${el.name}" is not a text field`);
     const p = await page();
-    await p.locator(sel).fill(String(value), { timeout: ACTION_TIMEOUT });
+    try {
+      await p.locator(sel).fill(String(value), { timeout: 5000 });
+    } catch (_) {
+      // Rich editors (Gemini, ChatGPT, Notion, Slack...) are not plain inputs, so fill() refuses them.
+      // Focus the field and type like a person: select what is there, then insert the text.
+      try {
+        await p.locator(sel).click({ timeout: 5000 });
+        await p.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+        await p.keyboard.insertText(String(value));
+      } catch (e) {
+        return fail(`Could not type into [${ref}] "${el.name}": ${String(e.message).split(String.fromCharCode(10))[0]}. Try browser_screenshot to see what is covering it, or scroll it into view.`);
+      }
+    }
     if (submit) {
       if (el.inForm && !policy.canSubmitForms) return fail('Typed the text, but pressing Enter submits a form. Click the form\'s button with browser_click_sensitive instead.');
       await p.keyboard.press('Enter');

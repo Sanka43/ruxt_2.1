@@ -374,3 +374,34 @@ test('a sign-in is reopened on the site that asked for it, not on a flagged iden
   assert.equal(restartUrlFor('https://accounts.google.com/v3/signin/identifier?dsh=abc', 'https://gemini.google.com/'), 'https://gemini.google.com/');
   assert.equal(restartUrlFor('chrome-error://x', ''), 'about:blank');
 });
+
+test('typing works in rich editors (contenteditable), not only plain inputs', { skip, timeout: 60_000 }, async (t) => {
+  const site = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>Chat</title><h1>Chat</h1><div contenteditable="true" aria-label="Ask Gemini" style="border:1px solid #888;min-height:40px"></div><textarea aria-label="Notes" disabled></textarea>`); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ruxt-browser-'));
+  const client = new McpProcessClient('rich:browser', {
+    command: process.execPath, args: [SERVER], timeoutMs: 60_000,
+    env: { ELECTRON_RUN_AS_NODE: '1', RUXT_BROWSER_EXECUTABLE: chrome, RUXT_BROWSER_PROFILE: profile, RUXT_BROWSER_POLICY: JSON.stringify({ domains: ['127.0.0.1'], headless: true }) }
+  }, here);
+  await client.start();
+  t.after(async () => { try { await client.callTool('browser_close', {}); } catch (_) {} client.shutdown(); site.close(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} });
+  const txt = (r) => r.content.map((c) => c.text || '').join(String.fromCharCode(10));
+  const nav = await client.callTool('browser_navigate', { url: `http://127.0.0.1:${site.address().port}/` });
+  const ref = /\[(e\d+)\] textbox "Ask Gemini"/.exec(txt(nav))[1];
+  const typed = await client.callTool('browser_type', { ref, text: 'Create a realistic image of a car driving' });
+  assert.ok(!typed.isError, txt(typed));
+  const text = txt(await client.callTool('browser_get_text', {}));
+  assert.match(text, /Create a realistic image of a car driving/);
+  // typing again replaces what was there instead of appending
+  await client.callTool('browser_type', { ref, text: 'second' });
+  const after = txt(await client.callTool('browser_get_text', {}));
+  assert.match(after, /second/);
+  assert.doesNotMatch(after, /realistic image/);
+  // a field that cannot be reached gives a useful error, not a 15 s hang
+  const notes = /\[(e\d+)\] textarea "Notes"/.exec(txt(await client.callTool('browser_snapshot', {})))[1];
+  const t0 = Date.now();
+  const bad = await client.callTool('browser_type', { ref: notes, text: 'x' });
+  assert.equal(bad.isError, true);
+  assert.match(txt(bad), /Could not type into/);
+  assert.ok(Date.now() - t0 < 14_000);
+});

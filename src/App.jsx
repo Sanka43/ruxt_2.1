@@ -5,7 +5,7 @@ import KanbanBoard from './components/KanbanBoard.jsx';
 import MarkdownRenderer from './components/MarkdownRenderer.jsx';
 import DesktopLiveOperatorCard from './components/DesktopLiveOperatorCard.jsx';
 import ToolApprovalPrompt from './components/ToolApprovalPrompt.jsx';
-import TeamInstallPanel from './components/TeamInstallPanel.jsx';
+import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -978,6 +978,20 @@ export default function App() {
       setCustomTeams(prev => prev.filter(t => t.id !== teamId));
       showNotification('Team removed');
     }
+  };
+
+  // A team installed from the catalog or a .ruxtteam file becomes one of the user's teams (lead first)
+  const handleTeamImported = (info) => {
+    const slugs = [info.lead, ...info.members.filter((s) => s !== info.lead)].filter((s, i, a) => s && s !== 'ruxt' && a.indexOf(s) === i);
+    if (slugs.length === 0) return;
+    const id = `team-${Date.now()}`;
+    setCustomTeams((prev) => [
+      ...prev.filter((t) => t.sourceTeamId !== info.id),
+      { id, title: info.name, description: info.description || `Imported team: ${info.name}`, agentSlugs: slugs, sourceTeamId: info.id }
+    ]);
+    setExpandedTeams((prev) => ({ ...prev, [id]: true }));
+    setIsCreateTeamOpen(false);
+    showNotification(`✓ Team "${info.name}" added to My Teams`);
   };
 
   const handleStartTeamChat = (team) => {
@@ -2715,6 +2729,7 @@ export default function App() {
                 refreshKey={marketplaceAgents}
                 showNotification={showNotification}
                 onInstalled={async () => { await fetchAllData(); await fetchMarketplaceAgents(); }}
+                onTeamReady={handleTeamImported}
               />
 
               {/* Specialists Cards Grid */}
@@ -4693,6 +4708,13 @@ export default function App() {
 
             {/* Form */}
             <form onSubmit={handleCreateTeam} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+              <TeamImportPicker
+                refreshKey={marketplaceAgents}
+                showNotification={showNotification}
+                onInstalled={async () => { await fetchAllData(); await fetchMarketplaceAgents(); }}
+                onTeamReady={handleTeamImported}
+              />
+
               {/* Team Title */}
               <div>
                 <label className="block text-xs font-bold text-slate-200 mb-1.5">

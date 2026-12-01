@@ -569,6 +569,7 @@ export default function App() {
   const [agents, setAgents] = useState([]);
   const [marketplaceAgents, setMarketplaceAgents] = useState([]);
   const [marketplaceFilter, setMarketplaceFilter] = useState('all');
+  const [marketplaceStatus, setMarketplaceStatus] = useState('all'); // 'all' | 'installed' | 'available'
   const [marketplaceSearch, setMarketplaceSearch] = useState('');
   const [agentFleetSearch, setAgentFleetSearch] = useState('');
   const [agentFleetFilter, setAgentFleetFilter] = useState('all');
@@ -2686,6 +2687,29 @@ export default function App() {
             </div>
           </div>
 
+              {/* Status filter: everyone / already hired / not hired yet */}
+              <div className="flex gap-2 -mt-3 overflow-x-auto" role="tablist" aria-label="Filter by status">
+                {[
+                  ['all', 'All', marketplaceAgents.length],
+                  ['installed', 'Installed', marketplaceAgents.filter((a) => a.isInstalled).length],
+                  ['available', 'Available', marketplaceAgents.filter((a) => !a.isInstalled).length]
+                ].map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    role="tab"
+                    aria-selected={marketplaceStatus === key}
+                    onClick={() => setMarketplaceStatus(key)}
+                    className={`min-h-[36px] px-4 rounded-full text-sm font-semibold transition whitespace-nowrap ${
+                      marketplaceStatus === key
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs'
+                    }`}
+                  >
+                    {label} <span className="opacity-70 font-medium">{count}</span>
+                  </button>
+                ))}
+              </div>
+
               {/* Specialists Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {marketplaceAgents
@@ -2693,7 +2717,8 @@ export default function App() {
                     const matchCat = marketplaceFilter === 'all' || a.category.toLowerCase().includes(marketplaceFilter.toLowerCase());
                     const q = marketplaceSearch.toLowerCase().trim();
                     const matchQ = !q || a.name.toLowerCase().includes(q) || a.role.toLowerCase().includes(q) || a.skills?.some(s => s.toLowerCase().includes(q));
-                    return matchCat && matchQ;
+                    const matchStatus = marketplaceStatus === 'all' || (marketplaceStatus === 'installed' ? !!a.isInstalled : !a.isInstalled);
+                    return matchCat && matchQ && matchStatus;
                   })
                   .map((agent) => (
                     <div

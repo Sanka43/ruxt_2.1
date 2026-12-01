@@ -140,3 +140,13 @@ test('assertRemotePackageSafe rejects code-running or mismatched packages', () =
   const wrongSlug = makePackage('slug-agent');
   assert.ok(assertRemotePackageSafe(wrongSlug.dir, wrongSlug.manifest, 'different').some((p) => /slug/.test(p)));
 });
+
+test('parseCatalog carries runsCode and team so the app can skip code-running agents', () => {
+  const base = 'https://example.github.io/repo/catalog.json';
+  const e = { slug: 'code-agent', name: 'Code', role: 'Dev', version: '1.0.0', sha256: 'a'.repeat(64), size: 1000, url: 'packages/code-agent.ruxt' };
+  const [a, b] = parseCatalog({ agents: [{ ...e, runsCode: true }, { ...e, slug: 'team-agent', team: 'dev-team' }] }, base);
+  assert.equal(a.runsCode, true);
+  assert.equal(a.team, null);
+  assert.equal(b.runsCode, false);
+  assert.equal(b.team, 'dev-team');
+});

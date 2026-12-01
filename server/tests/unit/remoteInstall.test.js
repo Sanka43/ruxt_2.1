@@ -44,7 +44,8 @@ if (sqliteOk) {
   const good = makePackage('rc-good');
   const bad = { ...makePackage('rc-tampered'), sha256: 'd'.repeat(64) };
   const mcp = makePackage('rc-mcp', (m) => { m.mcpServers = { x: { command: 'node', args: ['x.js'] } }; });
-  catalog = { agents: [good, bad, mcp] };
+  const codeAgent = { ...makePackage('rc-code'), runsCode: true };
+  catalog = { agents: [good, bad, mcp, codeAgent] };
 
   catalogServer = http.createServer((req, res) => {
     if (req.url.startsWith('/catalog.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(catalog)); return; }
@@ -85,6 +86,7 @@ test('remote catalog agents are listed and flagged', { skip }, async () => {
   assert.equal(good.isRemote, true);
   assert.equal(good.isInstalled, false);
   assert.equal(data.remoteCatalog.source, 'network');
+  assert.equal(data.agents.some((a) => a.slug === 'rc-code'), false, 'code-running agents are website-download only');
 });
 
 test('installing a remote agent downloads, verifies and installs it', { skip }, async () => {

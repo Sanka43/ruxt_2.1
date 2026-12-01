@@ -71,6 +71,9 @@ export function parseCatalog(json, baseUrl) {
       headline: str(raw.headline, 200) || role,
       bio: str(raw.bio, 600) || str(raw.headline, 200) || role,
       category: str(raw.category, 60) || 'Community',
+      // Agents that run code are website-download only: the app's remote install never accepts them.
+      runsCode: raw.runsCode === true,
+      team: str(raw.team, 60) || null,
       tags: Array.isArray(raw.tags) ? raw.tags.map((t) => str(t, 40)).filter(Boolean).slice(0, 12) : [],
       avatar: raw.avatar ? sameOriginUrl(str(raw.avatar, 300), baseUrl) : null
     });

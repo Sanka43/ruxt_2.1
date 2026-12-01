@@ -141,6 +141,7 @@ router.get('/agents', async (req, res) => {
     const remote = await loadRemoteCatalog({ cacheFile: remoteCacheFile, force: req.query.refresh === '1' });
     for (const r of remote.agents) {
       if (list.some(a => a.slug === r.slug)) continue;
+      if (r.runsCode) continue; // code-running agents are imported from the website, not hired remotely
       list.push({
         slug: r.slug,
         name: r.name,

@@ -240,7 +240,8 @@ try {
 for (const col of [
   'requires_approval INTEGER DEFAULT 0', 'approval_reason TEXT', 'artifact_path TEXT',
   'error TEXT', 'started_at DATETIME', 'finished_at DATETIME',
-  'files TEXT', 'review_score INTEGER', 'review_verdict TEXT', 'review_critique TEXT', 'review_count INTEGER DEFAULT 0', 'directive TEXT'
+  'files TEXT', 'review_score INTEGER', 'review_verdict TEXT', 'review_critique TEXT', 'review_count INTEGER DEFAULT 0', 'directive TEXT',
+  'llm_provider TEXT', 'llm_model TEXT', 'llm_reason TEXT'
 ]) {
   try { db.prepare(`ALTER TABLE mission_steps ADD COLUMN ${col}`).run(); } catch (_) {}
 }

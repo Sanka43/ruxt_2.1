@@ -549,6 +549,48 @@ export default function ModelProvidersSection({
         </div>
       </div>
 
+      {/* Smart routing: use every connected LLM, pick the best one per step */}
+      <div className="p-4 rounded-2xl border border-slate-800/80 bg-[var(--rx-soft)]/80 space-y-3">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={localSettings.router_mode === 'auto'}
+            onChange={(e) => onSaveSetting?.('router_mode', e.target.checked ? 'auto' : 'off')}
+          />
+          <span>
+            <span className="block text-sm font-semibold text-slate-900 dark:text-white">Use all connected AIs (auto)</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              Each step of a task goes to the connected AI that suits it best. If one fails, the next one takes over. Reviewers use a different AI than the one that wrote the work.
+            </span>
+          </span>
+        </label>
+        {localSettings.router_mode === 'auto' && (
+          <div className="flex flex-wrap items-center gap-4 pl-7 text-xs text-slate-600 dark:text-slate-300">
+            <label className="flex items-center gap-2">
+              Priority
+              <select
+                className="rounded-lg border border-slate-700/60 bg-transparent px-2 py-1"
+                value={localSettings.router_cost || 'balanced'}
+                onChange={(e) => onSaveSetting?.('router_cost', e.target.value)}
+              >
+                <option value="quality">Best quality</option>
+                <option value="balanced">Balanced</option>
+                <option value="cheap">Cheapest</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={localSettings.router_allow_premium !== 'false'}
+                onChange={(e) => onSaveSetting?.('router_allow_premium', e.target.checked ? 'true' : 'false')}
+              />
+              Allow paid API models (Claude, GPT)
+            </label>
+          </div>
+        )}
+      </div>
+
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-1.5 rounded-2xl bg-[var(--rx-soft)]/80 border border-slate-800/80">
         {/* Category Pills */}

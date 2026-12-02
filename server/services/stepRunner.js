@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mcpClientManager } from './mcpClientManager.js';
+import { pickProvider, markFailed } from './modelRouter.js';
 
 // Runs ONE pipeline step with a real agent instead of a canned template. Used for agents that have tools
 // (an MCP server such as the browser): the agent gets the step brief plus what the earlier steps really
@@ -115,8 +116,15 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
   const slug = task.agent_id;
   const cfg = await resolveSettings(settings);
   if (!generate) generate = generatorOverride || (await import('./aiProvider.js')).generateAIResponse;
-  const provider = cfg.active_provider || 'antigravity';
-  const model = cfg[`${provider}_model`] || (provider === 'antigravity' ? 'flash' : '');
+  let provider = cfg.active_provider || 'antigravity';
+  let model = cfg[`${provider}_model`] || (provider === 'antigravity' ? 'flash' : '');
+  // Router: pick the best connected LLM for this step (only when the user turned router_mode on)
+  const avoid = prior.map((p) => p.provider).filter(Boolean);
+  const route = pickProvider({
+    task: { ...task, role: agent.role }, settings: cfg,
+    needsTools: agentRunsForReal(slug), avoid: /review|test|qa/i.test(task.title || '') ? avoid : []
+  });
+  if (route) { provider = route.provider; model = route.model; }
   const persona = readPersona(slug);
   const systemPrompt = [
     cfg.global_system_rules ? `--- GLOBAL RULES ---\n${cfg.global_system_rules}\n` : '',
@@ -124,13 +132,29 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
     persona
   ].filter(Boolean).join('\n\n');
 
-  const result = await generate({
-    provider, model, systemPrompt,
+  const callWith = (prov, mod) => generate({
+    provider: prov, model: mod, systemPrompt,
     userMessage: buildStepBrief({ task, prior }),
     history: [], settings: cfg,
     conversationTitle: `Step: ${task.title}`.slice(0, 80),
     agentSlug: slug, agentName: agent.name, agentRole: agent.role
   });
+  let result;
+  const tryOrder = route ? [route.provider, ...route.fallbacks] : [provider];
+  let lastErr = null;
+  for (const prov of tryOrder) {
+    try {
+      provider = prov; model = prov === route?.provider ? route.model : (cfg[`${prov}_model`] || '');
+      result = await callWith(provider, model);
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (e?.afterTools || !route) throw e; // tools already changed the PC: never repeat them on another LLM
+      markFailed(prov, 60_000, e);
+    }
+  }
+  if (lastErr) throw lastErr;
 
   const events = Array.isArray(result?.mcpEvents) ? result.mcpEvents : [];
   const toolFailures = events.filter((e) => e.result?.error).length;
@@ -167,5 +191,5 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
     events.length ? `\n_${events.length} tool step${events.length === 1 ? '' : 's'}${toolFailures ? `, ${toolFailures} failed` : ''}._` : ''
   ].filter((x) => x !== '').join('\n');
 
-  return { deliverable, artifactPath, sources, toolSteps: events.length, toolFailures, rawAnswer };
+  return { deliverable, artifactPath, sources, toolSteps: events.length, toolFailures, rawAnswer, provider, model, routeReason: route ? route.reason : null };
 }

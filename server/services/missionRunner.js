@@ -205,7 +205,7 @@ async function runStep(mission, step, allSteps, opts) {
 
   const agent = db.prepare('SELECT name, role FROM agents WHERE slug = ?').get(step.assignee_slug) || { name: step.assignee_slug, role: 'Specialist' };
   const prior = depsOf(step).map((d) => allSteps.find((x) => x.idx === d)).filter((x) => x && x.output)
-    .map((x) => ({ title: x.title, agent_id: x.assignee_slug, deliverable_output: x.output }));
+    .map((x) => ({ title: x.title, agent_id: x.assignee_slug, deliverable_output: x.output, provider: x.llm_provider }));
   const tag = String(step.idx + 1).padStart(2, '0');
 
   for (;;) {
@@ -235,7 +235,7 @@ async function runStep(mission, step, allSteps, opts) {
       setStep(step.id, { status: 'cancelled', output: out.deliverable, artifact_path: out.artifactPath, finished_at: new Date().toISOString() });
       return;
     }
-    setStep(step.id, { output: out.deliverable, artifact_path: out.artifactPath, files: JSON.stringify(saved) });
+    setStep(step.id, { output: out.deliverable, artifact_path: out.artifactPath, files: JSON.stringify(saved), llm_provider: out.provider || null, llm_model: out.model || null, llm_reason: out.routeReason || null });
     if (saved.written.length) logEvent(mission.id, 'files_saved', step.assignee_slug, `${step.assignee_slug} saved ${saved.written.length} file(s): ${saved.written.slice(0, 6).map((f) => f.path).join(', ')}${saved.written.length > 6 ? ', ...' : ''}`, { files: saved.written });
     if (saved.rejected.length) logEvent(mission.id, 'files_rejected', step.assignee_slug, `${saved.rejected.length} file(s) were not saved: ${saved.rejected.slice(0, 3).map((f) => `${f.path} (${f.reason})`).join('; ')}`);
 

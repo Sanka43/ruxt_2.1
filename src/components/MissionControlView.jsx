@@ -257,7 +257,7 @@ function StepRow({ step }) {
         {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
         <span className="flex-1 min-w-0">
           <span className="font-semibold text-sm">{step.idx + 1}. {step.title}</span>
-          <span className="block text-xs text-[var(--rx-muted)]">{step.assignee_slug} · {dependsLabel(step)}{step.review_score != null ? ` · review ${step.review_score}/100` : ''}{step.review_verdict === 'UNREVIEWED' ? ' · not reviewed' : ''}{step.review_count ? ` · fixed ${step.review_count}×` : ''}</span>
+          <span className="block text-xs text-[var(--rx-muted)]">{step.assignee_slug} · {dependsLabel(step)}{step.review_score != null ? ` · review ${step.review_score}/100` : ''}{step.review_verdict === 'UNREVIEWED' ? ' · not reviewed' : ''}{step.review_count ? ` · fixed ${step.review_count}×` : ''}{step.llm_provider ? <span title={step.llm_reason || ''}> · 🧠 {step.llm_provider}{step.llm_model ? ` (${step.llm_model})` : ''}</span> : null}</span>
         </span>
         {step.status === 'running' ? <Loader2 className="w-4 h-4 animate-spin text-sky-500" /> : null}
         <Chip tone={info.tone}>{info.label}</Chip>
@@ -273,6 +273,48 @@ function StepRow({ step }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+// Which AI did how much work, from /llm-stats (steps from the database, fallback failures since the server started)
+function LlmStatsCard({ refreshKey }) {
+  const [open, setOpen] = useState(false);
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    call('GET', '/llm-stats').then((r) => { if (alive) setStats(r); }).catch(() => { if (alive) setStats({ providers: [], totalSteps: 0 }); });
+    return () => { alive = false; };
+  }, [open, refreshKey]);
+  return (
+    <section className={`${card} p-3`}>
+      <button type="button" className="w-full flex items-center gap-2 text-left cursor-pointer" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        <span className="font-semibold text-sm">AI usage</span>
+        <span className="text-xs text-[var(--rx-muted)]">which AI did the work</span>
+      </button>
+      {open ? (
+        <div className="mt-2 overflow-x-auto">
+          {!stats ? <Loader2 className="w-4 h-4 animate-spin" /> : stats.providers.length === 0 ? (
+            <p className="text-xs text-[var(--rx-muted)]">No steps recorded yet. Turn on "Use all connected AIs" in Settings and run a task.</p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-[var(--rx-muted)]"><th className="py-1 pr-3">AI</th><th className="pr-3">Steps</th><th className="pr-3">Done</th><th className="pr-3">Failed</th><th className="pr-3">Avg review</th><th>Switched away</th></tr></thead>
+              <tbody>
+                {stats.providers.map((p) => (
+                  <tr key={p.id} className="border-t border-[var(--rx-line)]">
+                    <td className="py-1 pr-3 font-semibold">{p.label}{p.coolingDown ? <span className="ml-1 text-amber-600"> (resting)</span> : null}</td>
+                    <td className="pr-3">{p.steps}</td><td className="pr-3">{p.done}</td><td className="pr-3">{p.failedSteps}</td>
+                    <td className="pr-3">{p.avgReview == null ? '-' : `${p.avgReview}/100`}</td>
+                    <td title={p.lastError || ''}>{p.fallbackFailures}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -378,6 +420,7 @@ function MissionPanel({ mission, busy, error, setError, actions, onOpenMission }
         </section>
       ) : null}
       {showSteps && mission.status !== 'planning' ? <TeamPanel mission={mission} /> : null}
+      <LlmStatsCard refreshKey={`${mission.id}:${mission.status}`} />
       <Activity events={mission.events || []} />
     </div>
   );

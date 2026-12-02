@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { missionDir, resolveSettings } from './stepRunner.js';
+import { pickProvider } from './modelRouter.js';
 import { listWorkspace, siteEntry, workspaceDir, setWorkspaceOwnerResolver } from './missionFiles.js';
 
 // An update (follow-up mission) keeps working in the files of the mission it updates.
@@ -288,8 +289,11 @@ function plannerPrompts(team, mission, { feedback = '', previousPlan = null, err
 
 async function callLeader(team, mission, ctx, settings, generate) {
   const cfg = await resolveSettings(settings);
-  const provider = cfg.active_provider || 'antigravity';
-  const model = cfg[`${provider}_model`] || (provider === 'antigravity' ? 'flash' : '');
+  let provider = cfg.active_provider || 'antigravity';
+  let model = cfg[`${provider}_model`] || (provider === 'antigravity' ? 'flash' : '');
+  // Planning is reasoning work: with the router on, use the strongest connected LLM for it
+  const route = pickProvider({ task: { title: 'plan strategy', agent_id: team.leader_slug }, settings: cfg });
+  if (route) { provider = route.provider; model = route.model; }
   const leader = agentRow(team.leader_slug);
   const { system, user } = plannerPrompts(team, mission, ctx);
   const fn = generate || plannerOverride || (await import('./aiProvider.js')).generateAIResponse;

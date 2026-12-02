@@ -8,6 +8,7 @@ import { missionAgents, agentChatHistory, chatWithAgent } from '../services/miss
 import { startMission, pauseMission, resumeMission, resolveApproval, retryFailedSteps } from '../services/missionRunner.js';
 import { resolveWorkspaceFile } from '../services/missionFiles.js';
 import { teamBoard, teamFiles, attention } from '../services/teamHub.js';
+import { llmStats } from '../services/llmStats.js';
 
 // Team Action Flow API: teams, and missions the user gives to a team leader.
 //   POST /api/teams-flow/missions            { teamId, goal }            -> leader plans (or asks questions)
@@ -32,6 +33,7 @@ router.get('/teams/:id', wrap((req) => {
   return { team };
 }));
 router.get('/attention', wrap(() => attention()));
+router.get('/llm-stats', wrap(() => llmStats()));
 router.get('/teams/:id/board', wrap((req) => teamBoard(req.params.id)));
 router.get('/teams/:id/files', wrap((req) => teamFiles(req.params.id)));
 router.post('/teams/import-legacy', wrap((req) => importLegacyTeams(req.body?.teams)));

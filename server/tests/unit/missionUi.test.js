@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel
+  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel
 } from '../../../src/lib/missionUi.js';
 
 test('every server status has a friendly label; unknown ones do not crash', () => {
@@ -10,6 +10,7 @@ test('every server status has a friendly label; unknown ones do not crash', () =
   }
   assert.equal(statusInfo('weird').label, 'weird');
   assert.equal(stepInfo('awaiting_approval').tone, 'you');
+  assert.equal(stepInfo('blocked').label, 'Blocked');
   assert.equal(stepInfo(undefined).label, '');
 });
 
@@ -19,7 +20,9 @@ test('live and terminal states', () => {
 });
 
 test('controls match what the server accepts', () => {
-  assert.deepEqual(controlsFor({ status: 'approved' }), { canStart: true, canPause: false, canResume: false, canCancel: true, canDelete: false });
+  assert.deepEqual(controlsFor({ status: 'approved' }), { canStart: true, canPause: false, canResume: false, canCancel: true, canDelete: false, canRetry: false });
+  assert.equal(controlsFor({ status: 'needs_attention', steps: [{ status: 'blocked' }] }).canRetry, true);
+  assert.equal(controlsFor({ status: 'needs_attention', steps: [{ status: 'done' }] }).canRetry, false);
   assert.equal(controlsFor({ status: 'running' }).canPause, true);
   assert.equal(controlsFor({ status: 'awaiting_action_approval' }).canPause, true);
   assert.equal(controlsFor({ status: 'paused' }).canResume, true);
@@ -74,4 +77,8 @@ test('time labels tolerate sqlite and ISO timestamps and garbage', () => {
   assert.ok(timeLabel('2026-12-02T10:11:12.000Z').length > 0);
   assert.equal(timeLabel('nope'), '');
   assert.equal(timeLabel(null), '');
+});
+
+test('file links are encoded per segment so folders keep working', () => {
+  assert.equal(workspaceUrl('m 1', 'site/my page.html'), '/api/teams-flow/missions/m%201/workspace/site/my%20page.html');
 });

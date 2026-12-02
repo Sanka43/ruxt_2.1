@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Rocket, Users, Plus, Play, Pause, X, Check, Download, ChevronDown, ChevronRight, Send, Loader2,
+  Rocket, Users, Plus, Play, ExternalLink, Pause, X, Check, Download, ChevronDown, ChevronRight, Send, Loader2,
   ShieldAlert, FileText, Trash2, AlertTriangle, ClipboardCheck, RefreshCw
 } from 'lucide-react';
 import {
   statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf,
-  GATE_OPTIONS, buildReportMarkdown, timeLabel
+  GATE_OPTIONS, buildReportMarkdown, timeLabel, workspaceUrl
 } from '../lib/missionUi.js';
 
 // Mission Control: give a task to a team leader, approve the plan, watch the team work,
@@ -293,6 +293,35 @@ function Activity({ events }) {
   );
 }
 
+// ───────────────────────── files and the website ─────────────────────────
+
+function FilesCard({ mission }) {
+  const ws = mission.workspace || { files: [], entry: null, dir: '' };
+  const [preview, setPreview] = useState(false);
+  if (!ws.files.length) return null;
+  const entryUrl = ws.entry ? workspaceUrl(mission.id, ws.entry) : null;
+  return (
+    <section className={`${card} p-4 space-y-3`} aria-label="Files the team made">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-bold flex-1 min-w-[160px] flex items-center gap-2"><FileText className="w-5 h-5 text-[var(--rx-green)]" /> What the team made ({ws.files.length} files)</h3>
+        {entryUrl ? <a className={btnPrimary} href={entryUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-4 h-4" /> Open the website</a> : null}
+        {entryUrl ? <button type="button" className={btnPlain} onClick={() => setPreview((p) => !p)}>{preview ? 'Hide preview' : 'Preview here'}</button> : null}
+      </div>
+      {!entryUrl ? <div className="text-sm text-[var(--rx-muted)]">No web page (index.html) yet, only documents and code files.</div> : null}
+      {preview && entryUrl ? <iframe title="Website preview" src={entryUrl} sandbox="allow-scripts allow-forms" className="w-full h-96 rounded-xl border border-[var(--rx-line)] bg-white" /> : null}
+      <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-sm">
+        {ws.files.map((f) => (
+          <li key={f.path} className="flex items-center gap-2 min-w-0">
+            <a className="truncate text-[var(--rx-green)] hover:underline" href={workspaceUrl(mission.id, f.path)} target="_blank" rel="noopener noreferrer">{f.path}</a>
+            <span className="text-xs text-[var(--rx-muted)] shrink-0">{f.bytes < 1024 ? `${f.bytes} B` : `${Math.round(f.bytes / 1024)} KB`}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="text-xs text-[var(--rx-muted)] break-all">Saved on this computer in: <span className="select-all">{ws.dir}</span></div>
+    </section>
+  );
+}
+
 // ───────────────────────── one mission ─────────────────────────
 
 function MissionPanel({ mission, busy, error, setError, actions }) {
@@ -322,6 +351,7 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
           {ctl.canStart ? <button type="button" className={btnPrimary} disabled={busy} onClick={actions.start}><Play className="w-4 h-4" /> Start the team</button> : null}
           {ctl.canPause ? <button type="button" className={btnPlain} disabled={busy} onClick={actions.pause}><Pause className="w-4 h-4" /> Pause</button> : null}
           {ctl.canResume ? <button type="button" className={btnPrimary} disabled={busy} onClick={actions.resume}><Play className="w-4 h-4" /> Resume</button> : null}
+          {ctl.canRetry ? <button type="button" className={btnPrimary} disabled={busy} onClick={actions.retry}><RefreshCw className="w-4 h-4" /> Try the stuck steps again</button> : null}
           {ctl.canCancel ? <button type="button" className={btnPlain} disabled={busy} onClick={actions.cancel}><X className="w-4 h-4" /> Cancel</button> : null}
           {ctl.canDelete ? <button type="button" className={btnPlain} disabled={busy} onClick={actions.remove}><Trash2 className="w-4 h-4" /> Delete</button> : null}
           {mission.steps.some((s) => s.output) ? <button type="button" className={btnPlain} onClick={() => downloadReport(mission)}><Download className="w-4 h-4" /> Report</button> : null}
@@ -335,6 +365,8 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
       {mission.status === 'clarifying' ? <QuestionsCard key={mission.updated_at} mission={mission} busy={busy} onAnswer={actions.answer} /> : null}
       {planApproval ? <PlanCard key={planApproval.id} mission={mission} approval={planApproval} busy={busy} onDecide={actions.decide} /> : null}
       {gates.map((a) => <ApprovalCard key={a.id} mission={mission} approval={a} busy={busy} onDecide={actions.decide} />)}
+
+      <FilesCard mission={mission} />
 
       {showSteps ? (
         <section aria-label="Steps">
@@ -420,6 +452,7 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
       pause: () => apply(() => call('POST', `/missions/${id}/pause`)),
       resume: () => apply(() => call('POST', `/missions/${id}/resume`)),
       cancel: () => apply(() => call('POST', `/missions/${id}/cancel`)),
+      retry: () => apply(() => call('POST', `/missions/${id}/retry`)),
       remove: () => run(async () => { await call('DELETE', `/missions/${id}`); setMission(null); setMissionId(null); loadMissions(teamId); }),
       answer: (answers) => apply(() => call('POST', `/missions/${id}/answers`, { answers })),
       decide: (d) => apply(() => (d.kind === 'plan'

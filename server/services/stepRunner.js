@@ -76,7 +76,26 @@ export function buildStepBrief({ task, prior = [] }) {
     blocks.push(`## From ${p.agent_id || 'a teammate'}: ${String(p.title).replace(/^\[.*?\]\s*/, '')}\n${excerpt}${p.deliverable_output.length > excerpt.length ? '\n...(shortened; the full text is in the file named above)' : ''}`);
   }
   if (blocks.length) parts.push(`# Work already done by the team (use it, do not redo it)\n${blocks.join('\n\n')}`);
-  parts.push('Do the step now with your tools. Finish with a clear result for the next teammate: what you found or did, and the page address each fact came from. If something blocked you, say exactly what.');
+  if (task.file_delivery) {
+    const files = Array.isArray(task.workspace) ? task.workspace : [];
+    if (files.length) {
+      const shown = files.filter((f) => f.content != null).map((f) => `### ${f.path}\n${f.content}`).join('\n\n');
+      parts.push(`# Files already in the shared team workspace\n${files.map((f) => `- ${f.path} (${f.bytes} bytes)${f.content == null ? ' (too large to show here)' : ''}`).join('\n')}${shown ? `\n\n${shown}` : ''}`);
+    }
+    parts.push([
+      '# How you deliver (read carefully)',
+      'You answer in text only. You cannot run commands, open files or use tools in this step, so do not say you ran, built, opened or tested anything.',
+      'To deliver a file, write it like this (the system saves it into the shared team workspace; the path is relative to the workspace root):',
+      '<<<FILE site/index.html>>>',
+      '(the complete file content)',
+      '<<<END FILE>>>',
+      'Rules: put a website in site/ with site/index.html as the entry page (plain HTML, CSS and classic JavaScript linked with relative paths, opened by double-clicking: no build step and no ES module imports unless the step says otherwise); put documents in docs/. To change an existing file, write the WHOLE new file with the same path. Text and web files only.',
+      'Use the files and handoffs above as your inputs. If something you truly need is missing, say exactly what.',
+      'End your answer with ONE final line: `STATUS: DONE` when you delivered what the step asks, or `STATUS: BLOCKED - <the exact reason>` when you could not. Never write DONE for work you did not deliver.'
+    ].join('\n'));
+  } else {
+    parts.push('Do the step now with your tools. Finish with a clear result for the next teammate: what you found or did, and the page address each fact came from. If something blocked you, say exactly what.');
+  }
   return parts.join('\n\n');
 }
 
@@ -91,7 +110,7 @@ export async function resolveSettings(given) {
  * @returns {{ deliverable: string, artifactPath: string|null, sources: string[], toolSteps: number, toolFailures: number }}
  * @throws when the agent could not run or produced nothing; the caller must not invent a result then.
  */
-export async function runRealStep({ task, agent, prior = [], settings = {}, generate = null }) {
+export async function runRealStep({ task, agent, prior = [], settings = {}, generate = null, shapeAnswer = null }) {
   const slug = task.agent_id;
   const cfg = await resolveSettings(settings);
   if (!generate) generate = generatorOverride || (await import('./aiProvider.js')).generateAIResponse;
@@ -114,7 +133,8 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
 
   const events = Array.isArray(result?.mcpEvents) ? result.mcpEvents : [];
   const toolFailures = events.filter((e) => e.result?.error).length;
-  const answer = String(result?.content || '').trim();
+  const rawAnswer = String(result?.content || '').trim();
+  const answer = rawAnswer && shapeAnswer ? String(shapeAnswer(rawAnswer) ?? rawAnswer).trim() : rawAnswer;
   if (!answer) {
     throw new Error(events.length
       ? `${agent.name} ran ${events.length} tool step(s) (${toolFailures} failed) but gave no result.`
@@ -146,5 +166,5 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
     events.length ? `\n_${events.length} tool step${events.length === 1 ? '' : 's'}${toolFailures ? `, ${toolFailures} failed` : ''}._` : ''
   ].filter((x) => x !== '').join('\n');
 
-  return { deliverable, artifactPath, sources, toolSteps: events.length, toolFailures };
+  return { deliverable, artifactPath, sources, toolSteps: events.length, toolFailures, rawAnswer };
 }

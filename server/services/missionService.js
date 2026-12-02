@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { missionDir, resolveSettings } from './stepRunner.js';
+import { listWorkspace, siteEntry, workspaceDir } from './missionFiles.js';
 
 /**
  * Team Action Flow, part 1: teams, missions, the leader's plan and the user's plan approval (Gate 1).
@@ -368,6 +369,7 @@ export function getMission(id) {
     questions: parseJson(m.questions, null),
     answers: parseJson(m.answers, null),
     steps: db.prepare('SELECT * FROM mission_steps WHERE mission_id = ? ORDER BY idx ASC').all(id).map((s) => ({ ...s, depends_on: parseJson(s.depends_on, []) })),
+    workspace: (() => { const files = listWorkspace(id); return { dir: workspaceDir(id), files, entry: siteEntry(files) }; })(),
     pendingApprovals: db.prepare("SELECT * FROM mission_approvals WHERE mission_id = ? AND status = 'pending' ORDER BY created_at ASC, rowid ASC").all(id).map((a) => ({ ...a, payload: parseJson(a.payload, null) })),
     pendingApproval: (() => {
       const a = db.prepare("SELECT * FROM mission_approvals WHERE mission_id = ? AND status = 'pending' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(id);

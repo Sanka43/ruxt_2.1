@@ -179,3 +179,104 @@ test('a mission must be approved to start; a restart pauses running missions and
   const done = await run.resumeMission(m.id, { wait: true, generate: async () => ({ content: 'ok' }), settings: cfg });
   assert.equal(done.status, 'awaiting_milestone');
 });
+
+// ───────────── files, honest "blocked", retry, serving ─────────────
+const { default: express } = await import('express');
+const { default: missionRoutes } = await import('../../routes/missions.js');
+
+const fileBlock = (p, c) => `<<<FILE ${p}>>>\n${c}\n<<<END FILE>>>`;
+const siteSteps = [
+  { title: 'Design', description: 'plan the page', assignee: 'julian-vance', dependsOn: [], acceptance: 'plan exists' },
+  { title: 'Build', description: 'make the page', assignee: 'julian-vance', dependsOn: [0], acceptance: 'index.html exists' }
+];
+
+test('agents that only answer in text still deliver real files into the team workspace', async () => {
+  const m = await approvedMission(siteSteps);
+  const briefs = {};
+  const generate = async (args) => {
+    const t = titleOf(args);
+    briefs[t] = args.userMessage;
+    if (t === 'Design') return { content: `Plan done.\n${fileBlock('docs/PLAN.md', '# Plan\nHero + fleet grid')}\nSTATUS: DONE` };
+    return { content: `Built.\n${fileBlock('site/index.html', '<h1>Car rental</h1>')}\n${fileBlock('site/style.css', 'body{margin:0}')}\nSTATUS: DONE` };
+  };
+  const cur = await run.startMission(m.id, { wait: true, generate, settings: cfg });
+  assert.equal(cur.status, 'awaiting_milestone');
+  assert.deepEqual(cur.workspace.files.map((x) => x.path), ['docs/PLAN.md', 'site/index.html', 'site/style.css']);
+  assert.equal(cur.workspace.entry, 'site/index.html');
+  assert.equal(fs.readFileSync(path.join(cur.workspace.dir, 'site/index.html'), 'utf8'), '<h1>Car rental</h1>');
+  assert.match(briefs.Build, /Files already in the shared team workspace/);
+  assert.match(briefs.Build, /docs\/PLAN\.md/);
+  assert.match(briefs.Build, /Hero \+ fleet grid/);
+  assert.match(briefs.Design, /<<<FILE site\/index\.html>>>/);
+  const build = cur.steps[1];
+  assert.match(build.output, /\[file saved: site\/index\.html/);
+  assert.ok(!build.output.includes('<h1>Car rental</h1>'));
+  assert.equal(JSON.parse(build.files).written.length, 2);
+  assert.ok(cur.events.some((e) => e.type === 'files_saved'));
+});
+
+test('a step that says BLOCKED is not "done": dependents are skipped and the reason is shown; retry runs it again', async () => {
+  const m = await approvedMission(siteSteps);
+  let unblocked = false;
+  const seen = [];
+  const generate = async (args) => {
+    const t = titleOf(args);
+    seen.push([t, args.userMessage]);
+    if (t === 'Design' && !unblocked) return { content: 'I cannot start: docs/PRD.md is missing.\nSTATUS: BLOCKED - docs/PRD.md is missing' };
+    return { content: `${t} finished\nSTATUS: DONE` };
+  };
+  let cur = await run.startMission(m.id, { wait: true, generate, settings: cfg });
+  assert.equal(cur.status, 'needs_attention');
+  assert.deepEqual(cur.steps.map((s) => s.status), ['blocked', 'skipped']);
+  assert.equal(cur.steps[0].error, 'docs/PRD.md is missing');
+  assert.ok(cur.events.some((e) => e.type === 'step_blocked'));
+  assert.equal(cur.steps[0].attempts, 1); // a blocker is not retried blindly
+
+  unblocked = true;
+  cur = await run.retryFailedSteps(m.id, { note: 'The PRD text is in the mission goal', wait: true, generate, settings: cfg });
+  assert.equal(cur.status, 'awaiting_milestone');
+  assert.deepEqual(cur.steps.map((s) => s.status), ['done', 'done']);
+  const retryBrief = seen.filter(([t]) => t === 'Design').pop()[1];
+  assert.match(retryBrief, /The PRD text is in the mission goal/);
+  assert.match(retryBrief, /docs\/PRD\.md is missing/);
+  await assert.rejects(() => run.retryFailedSteps(m.id), /needs needs_attention/);
+});
+
+test('retry needs something that actually failed', async () => {
+  const m = await approvedMission([{ title: 'Only', description: 'x', assignee: 'amara-okoye', dependsOn: [] }]);
+  db.prepare("UPDATE missions SET status = 'needs_attention' WHERE id = ?").run(m.id);
+  await assert.rejects(() => run.retryFailedSteps(m.id), /nothing to retry/);
+});
+
+test('the website is served from the workspace inside a sandbox, and nothing outside it', async () => {
+  const m = await approvedMission([{ title: 'Build', description: 'x', assignee: 'julian-vance', dependsOn: [] }]);
+  await run.startMission(m.id, { wait: true, generate: async () => ({ content: `ok\n${fileBlock('site/index.html', '<h1>Hello</h1>')}\nSTATUS: DONE` }), settings: cfg });
+  const app = express();
+  app.use('/api/teams-flow', missionRoutes);
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api/teams-flow/missions`;
+    const ok = await fetch(`${base}/${m.id}/workspace/site/index.html`);
+    assert.equal(ok.status, 200);
+    assert.equal(await ok.text(), '<h1>Hello</h1>');
+    assert.match(ok.headers.get('content-security-policy'), /^sandbox allow-scripts/);
+    assert.doesNotMatch(ok.headers.get('content-security-policy'), /allow-same-origin/);
+    assert.equal(ok.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal((await fetch(`${base}/${m.id}/workspace/site/nope.html`)).status, 404);
+    assert.equal((await fetch(`${base}/${m.id}/workspace/..%2F..%2Fx.html`)).status, 404);
+    assert.equal((await fetch(`${base}/no-such-mission/workspace/site/index.html`)).status, 404);
+    // a sandboxed page has an opaque origin, so its own files look cross-site: still served (read-only)
+    assert.equal((await fetch(`${base}/${m.id}/workspace/site/index.html`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 200);
+    // but only for a loopback Host (no DNS rebinding)
+    const rebound = await new Promise((resolve) => {
+      import('node:http').then(({ default: http }) => {
+        const r = http.request({ host: '127.0.0.1', port: server.address().port, path: `/api/teams-flow/missions/${m.id}/workspace/site/index.html`, headers: { Host: 'evil.example.com' } }, (res) => { res.resume(); resolve(res.statusCode); });
+        r.end();
+      });
+    });
+    assert.equal(rebound, 403);
+    // the mission API reports where to open it
+    const j = await (await fetch(`${base}/${m.id}`)).json();
+    assert.equal(j.mission.workspace.entry, 'site/index.html');
+  } finally { server.close(); }
+});

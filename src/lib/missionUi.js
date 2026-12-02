@@ -25,6 +25,7 @@ const STEP = {
   awaiting_approval: { label: 'Needs your OK', tone: 'you' },
   done:              { label: 'Done', tone: 'ok' },
   failed:            { label: 'Failed', tone: 'bad' },
+  blocked:           { label: 'Blocked', tone: 'bad' },
   rejected:          { label: 'Rejected', tone: 'bad' },
   skipped:           { label: 'Skipped', tone: 'idle' },
   cancelled:         { label: 'Cancelled', tone: 'idle' }
@@ -45,8 +46,14 @@ export function controlsFor(mission) {
     canPause: s === 'running' || s === 'awaiting_action_approval',
     canResume: s === 'paused',
     canCancel: !!s && !['done', 'cancelled', 'rejected', 'needs_attention', 'plan_failed'].includes(s),
-    canDelete: ['done', 'rejected', 'cancelled', 'plan_failed', 'needs_attention'].includes(s)
+    canDelete: ['done', 'rejected', 'cancelled', 'plan_failed', 'needs_attention'].includes(s),
+    canRetry: s === 'needs_attention' && (mission.steps || []).some((x) => ['failed', 'blocked', 'rejected'].includes(x.status))
   };
+}
+
+/** Where a file the team made can be opened in the browser (served in a sandbox by the server). */
+export function workspaceUrl(missionId, relPath) {
+  return `/api/teams-flow/missions/${encodeURIComponent(missionId)}/workspace/${String(relPath).split('/').map(encodeURIComponent).join('/')}`;
 }
 
 /** "after 1, 2" for a step, using 1-based numbers like people count. */

@@ -5,6 +5,7 @@ import db from '../db.js';
 import { runRealStep, missionDir } from './stepRunner.js';
 import { MissionError, getMission, getTeam, logEvent } from './missionService.js';
 import { reviewStepOutput, routeFeedback } from './missionReview.js';
+import { extractFiles, writeFiles, stripFileBlocks, parseStatus, workspaceSnapshot } from './missionFiles.js';
 import { recordExperience, addMemory } from './agentMemory.js';
 
 /**
@@ -166,7 +167,7 @@ function skipBlocked(missionId, steps) {
     changed = false;
     for (const s of steps) {
       if (!['pending', 'ready', 'awaiting_approval'].includes(state.get(s.idx))) continue;
-      const bad = depsOf(s).find((d) => ['failed', 'rejected', 'skipped', 'cancelled'].includes(state.get(d)));
+      const bad = depsOf(s).find((d) => ['failed', 'blocked', 'rejected', 'skipped', 'cancelled'].includes(state.get(d)));
       if (bad !== undefined) {
         state.set(s.idx, 'skipped');
         setStep(s.id, { status: 'skipped', error: `Skipped because step ${bad + 1} did not finish.` });
@@ -216,10 +217,13 @@ async function runStep(mission, step, allSteps, opts) {
     ].filter(Boolean).join('\n\n');
 
     let out;
+    let saved = { written: [], rejected: [] };
     try {
       out = await runRealStep({
-        task: { id: step.id, title: step.title, description, agent_id: step.assignee_slug, boardroom_id: mission.id, file_tag: round ? `${tag}-r${round}` : tag },
-        agent, prior, settings: opts.settings || {}, generate: opts.generate || null
+        task: { id: step.id, title: step.title, description, agent_id: step.assignee_slug, boardroom_id: mission.id, file_tag: round ? `${tag}-r${round}` : tag, file_delivery: true, workspace: workspaceSnapshot(mission.id) },
+        agent, prior, settings: opts.settings || {}, generate: opts.generate || null,
+        // the agent answers in text; files it writes are saved into the shared workspace and the answer keeps only a note
+        shapeAnswer: (a) => { saved = writeFiles(mission.id, extractFiles(a)); return stripFileBlocks(a, saved); }
       });
     } catch (err) {
       const retry = attempts < MAX_ATTEMPTS && missionRow(mission.id)?.status !== 'cancelled';
@@ -231,13 +235,23 @@ async function runStep(mission, step, allSteps, opts) {
       setStep(step.id, { status: 'cancelled', output: out.deliverable, artifact_path: out.artifactPath, finished_at: new Date().toISOString() });
       return;
     }
-    setStep(step.id, { output: out.deliverable, artifact_path: out.artifactPath });
+    setStep(step.id, { output: out.deliverable, artifact_path: out.artifactPath, files: JSON.stringify(saved) });
+    if (saved.written.length) logEvent(mission.id, 'files_saved', step.assignee_slug, `${step.assignee_slug} saved ${saved.written.length} file(s): ${saved.written.slice(0, 6).map((f) => f.path).join(', ')}${saved.written.length > 6 ? ', ...' : ''}`, { files: saved.written });
+    if (saved.rejected.length) logEvent(mission.id, 'files_rejected', step.assignee_slug, `${saved.rejected.length} file(s) were not saved: ${saved.rejected.slice(0, 3).map((f) => `${f.path} (${f.reason})`).join('; ')}`);
+
+    // an honest "I could not do this" is never a finished step
+    const said = parseStatus(out.rawAnswer);
+    if (said?.state === 'BLOCKED') {
+      setStep(step.id, { status: 'blocked', directive: null, error: said.reason || 'The specialist reported it was blocked.', finished_at: new Date().toISOString() });
+      logEvent(mission.id, 'step_blocked', step.assignee_slug, `Blocked: ${step.title}. ${said.reason || ''}`.slice(0, 600));
+      return;
+    }
 
     // independent quality review against the step's acceptance criteria
     let review = null;
     if (team?.supervisor_slug) {
       logEvent(mission.id, 'review_started', team.supervisor_slug, `Reviewing: ${step.title}`);
-      review = await reviewStepOutput({ supervisorSlug: team.supervisor_slug, goal: mission.goal, step, output: out.deliverable, settings: opts.settings || {}, generate: opts.generate || null });
+      review = await reviewStepOutput({ supervisorSlug: team.supervisor_slug, goal: mission.goal, step, output: out.rawAnswer || out.deliverable, settings: opts.settings || {}, generate: opts.generate || null });
       setStep(step.id, { review_score: review.score, review_verdict: review.verdict, review_critique: review.critique });
       if (missionRow(mission.id)?.status === 'cancelled') { setStep(step.id, { status: 'cancelled', finished_at: new Date().toISOString() }); return; }
       remember(step.assignee_slug, step, review, out);
@@ -416,6 +430,29 @@ export async function resolveMilestone(missionId, approvalId, { decision, feedba
   return kick(missionId, { wait: !!opts.wait, generate: opts.generate || null, settings: opts.settings || {} });
 }
 
+/** After "needs attention": run the failed, blocked or rejected steps again (and let the skipped ones follow). */
+export async function retryFailedSteps(missionId, { note = '', wait = false, generate = null, settings = {} } = {}) {
+  need(missionId, 'needs_attention');
+  const steps = stepRows(missionId);
+  const redo = steps.filter((s) => ['failed', 'blocked', 'rejected'].includes(s.status));
+  if (!redo.length) throw new MissionError('There is nothing to retry: no step failed or was blocked.', 409);
+  const text = String(note || '').slice(0, 1500).trim();
+  db.transaction(() => {
+    for (const s of steps) {
+      if (redo.includes(s)) {
+        const why = s.error ? `It stopped before because: ${s.error}` : '';
+        setStep(s.id, { status: 'ready', attempts: 0, review_count: 0, finished_at: null, error: null,
+          directive: [text, why, 'The shared workspace and the earlier steps are now available. Deliver the step completely.', s.output ? `Your previous result:\n${String(s.output).slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') });
+      } else if (s.status === 'skipped') {
+        setStep(s.id, { status: 'pending', error: null });
+      }
+    }
+    db.prepare("UPDATE missions SET status = 'running', error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(missionId);
+  })();
+  logEvent(missionId, 'retry', 'user', `Trying again: ${redo.map((s) => s.title).join(', ')}${text ? ` (${text})` : ''}`);
+  return kick(missionId, { wait, generate, settings });
+}
+
 function resumeAfterDecision(m, opts) {
   if (m.status === 'awaiting_action_approval') {
     setMissionStatus(m.id, 'running');
@@ -435,4 +472,4 @@ export async function resolveApproval(missionId, approvalId, body = {}, opts = {
   throw new MissionError('Plan approvals use /plan-approval.', 400);
 }
 
-export default { startMission, pauseMission, resumeMission, resolveActionApproval, resolveReviewApproval, resolveMilestone, resolveApproval, recoverMissions };
+export default { startMission, pauseMission, resumeMission, resolveActionApproval, resolveReviewApproval, resolveMilestone, resolveApproval, retryFailedSteps, recoverMissions };

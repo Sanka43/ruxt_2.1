@@ -16,7 +16,7 @@ import gscRoutes from './routes/gsc.js';
 import toolApprovalRoutes from './routes/toolApprovals.js';
 import blenderLiveRoutes from './routes/blenderLive.js';
 import browserLiveRoutes from './routes/browserLive.js';
-import missionRoutes from './routes/missions.js';
+import missionRoutes, { serveWorkspaceFile } from './routes/missions.js';
 import { recoverMissions } from './services/missionRunner.js';
 import { startGscScheduler } from './services/gscScheduler.js';
 import { requestGuard, buildAllowedOriginCheck, rateLimit } from './services/requestGuard.js';
@@ -28,6 +28,9 @@ const appRootDir = path.resolve(__dirname, '..');
 
 const app = express();
 const PORT = process.env.PORT || 1234;
+
+// Files the team made for a mission (read-only, sandboxed). Before the guard on purpose, see routes/missions.js.
+app.get('/api/teams-flow/missions/:id/workspace/*', serveWorkspaceFile);
 
 // Middlewares
 const isAllowedOrigin = buildAllowedOriginCheck(PORT);

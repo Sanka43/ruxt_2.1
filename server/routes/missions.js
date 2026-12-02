@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import {
   MissionError, listTeams, getTeam, createTeam, updateTeam, deleteTeam, importLegacyTeams,
-  createMission, getMission, listMissions, answerQuestions, resolvePlanApproval, cancelMission, deleteMission
+  createMission, createFollowUp, getMission, listMissions, answerQuestions, resolvePlanApproval, cancelMission, deleteMission
 } from '../services/missionService.js';
+import { missionAgents, agentChatHistory, chatWithAgent } from '../services/missionAgents.js';
 
 import { startMission, pauseMission, resumeMission, resolveApproval, retryFailedSteps } from '../services/missionRunner.js';
 import { resolveWorkspaceFile } from '../services/missionFiles.js';
@@ -46,6 +47,12 @@ router.get('/missions/:id', wrap((req) => {
   return { mission };
 }));
 router.post('/missions', wrap(async (req) => ({ mission: await createMission({ teamId: req.body?.teamId, goal: req.body?.goal }) })));
+// "Update this": a change request on a finished mission (a new mission that shares its files)
+router.post('/missions/:id/follow-up', wrap(async (req) => ({ mission: await createFollowUp(req.params.id, { change: req.body?.change }) })));
+// What each teammate is doing, and a chat with one teammate about their own work
+router.get('/missions/:id/agents', wrap((req) => missionAgents(req.params.id)));
+router.get('/missions/:id/agents/:slug/chat', wrap((req) => agentChatHistory(req.params.id, req.params.slug)));
+router.post('/missions/:id/agents/:slug/chat', wrap((req) => chatWithAgent(req.params.id, req.params.slug, req.body?.message)));
 router.post('/missions/:id/answers', wrap(async (req) => ({ mission: await answerQuestions(req.params.id, req.body?.answers) })));
 router.post('/missions/:id/plan-approval', wrap(async (req) => ({ mission: await resolvePlanApproval(req.params.id, req.body || {}) })));
 // ── running the approved plan ──

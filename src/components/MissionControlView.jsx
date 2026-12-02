@@ -7,6 +7,7 @@ import {
   statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf,
   GATE_OPTIONS, buildReportMarkdown, timeLabel, workspaceUrl
 } from '../lib/missionUi.js';
+import { VersionBar, UpdateCard, TeamPanel } from './MissionTeamPanel.jsx';
 
 // Mission Control: give a task to a team leader, approve the plan, watch the team work,
 // decide at the gates, and review the finished work. All data comes from /api/teams-flow.
@@ -324,7 +325,7 @@ function FilesCard({ mission }) {
 
 // ───────────────────────── one mission ─────────────────────────
 
-function MissionPanel({ mission, busy, error, setError, actions }) {
+function MissionPanel({ mission, busy, error, setError, actions, onOpenMission }) {
   const info = statusInfo(mission.status);
   const ctl = controlsFor(mission);
   const prog = progressOf(mission.steps);
@@ -339,6 +340,7 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
           <h2 className="flex-1 min-w-[200px] text-lg font-extrabold break-words">{mission.goal}</h2>
           <Chip tone={info.tone}>{isLive(mission.status) ? <Loader2 className="w-3 h-3 animate-spin" /> : null}{info.label}</Chip>
         </div>
+        <VersionBar mission={mission} onOpen={onOpenMission} />
         {mission.steps.length > 0 && mission.status !== 'awaiting_plan_approval' ? (
           <div>
             <div className="h-2 rounded-full bg-[var(--rx-soft)] overflow-hidden" role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
@@ -367,6 +369,7 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
       {gates.map((a) => <ApprovalCard key={a.id} mission={mission} approval={a} busy={busy} onDecide={actions.decide} />)}
 
       <FilesCard mission={mission} />
+      <UpdateCard mission={mission} busy={busy} onSubmit={actions.followUp} />
 
       {showSteps ? (
         <section aria-label="Steps">
@@ -374,6 +377,7 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
           <ul className="space-y-2">{mission.steps.map((s) => <StepRow key={s.id} step={s} />)}</ul>
         </section>
       ) : null}
+      {showSteps && mission.status !== 'planning' ? <TeamPanel mission={mission} /> : null}
       <Activity events={mission.events || []} />
     </div>
   );
@@ -463,6 +467,8 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
       cancel: () => apply(() => call('POST', `/missions/${id}/cancel`)),
       retry: () => apply(() => call('POST', `/missions/${id}/retry`)),
       remove: () => run(async () => { await call('DELETE', `/missions/${id}`); setMission(null); setMissionId(null); loadMissions(teamId); }),
+      // an update is a NEW mission (it shares the files), so open it
+      followUp: (change) => run(async () => { const r = await call('POST', `/missions/${id}/follow-up`, { change }); setMission(r.mission); setMissionId(r.mission.id); loadMissions(teamId); }),
       answer: (answers) => apply(() => call('POST', `/missions/${id}/answers`, { answers })),
       decide: (d) => apply(() => (d.kind === 'plan'
         ? call('POST', `/missions/${id}/plan-approval`, { decision: d.decision, feedback: d.feedback })
@@ -546,7 +552,7 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
         {!team ? (
           <div className="h-full flex items-center justify-center text-[var(--rx-muted)] text-sm">Create a team to get started.</div>
         ) : mission ? (
-          <MissionPanel mission={mission} busy={busy} error={error} setError={setError} actions={actions} />
+          <MissionPanel mission={mission} busy={busy} error={error} setError={setError} actions={actions} onOpenMission={setMissionId} />
         ) : missionId ? (
           <div className="flex items-center gap-2 text-sm text-[var(--rx-muted)]"><RefreshCw className="w-4 h-4 animate-spin" /> Loading…</div>
         ) : (

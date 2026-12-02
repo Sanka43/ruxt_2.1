@@ -85,6 +85,23 @@ export const GATE_OPTIONS = {
   milestone: [{ decision: 'approve', label: 'Approve the work', primary: true }, { decision: 'revise', label: 'Send back for changes', needsNote: true }, { decision: 'reject', label: 'Reject' }]
 };
 
+const AGENT_STATE = {
+  working:   { label: 'Working', tone: 'busy' },
+  needs_you: { label: 'Needs you', tone: 'you' },
+  stuck:     { label: 'Stuck', tone: 'bad' },
+  waiting:   { label: 'Waiting', tone: 'idle' },
+  done:      { label: 'Done', tone: 'ok' }
+};
+export const agentStateInfo = (state) => AGENT_STATE[state] || { label: String(state || ''), tone: 'idle' };
+
+/** Questions a person can ask a teammate with one click. */
+export const QUICK_QUESTIONS = ['Where are you right now?', 'What did you finish?', 'Did you hit any problems?'];
+
+/** v1, v2 ... of a project, with which one is open and which one is still being worked on. */
+export function versionsInfo(mission) {
+  return (mission?.versions || []).map((v) => ({ ...v, current: v.id === mission.id, active: !isTerminal(v.status) }));
+}
+
 /** Board columns on the team's Board tab, in order. */
 export const BOARD_COLUMNS = [
   { key: 'waiting', label: 'Waiting' },

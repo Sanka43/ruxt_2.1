@@ -3,7 +3,11 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { missionDir, resolveSettings } from './stepRunner.js';
-import { listWorkspace, siteEntry, workspaceDir } from './missionFiles.js';
+import { listWorkspace, siteEntry, workspaceDir, setWorkspaceOwnerResolver } from './missionFiles.js';
+
+// An update (follow-up mission) keeps working in the files of the mission it updates.
+setWorkspaceOwnerResolver((id) => db.prepare('SELECT workspace_id FROM missions WHERE id = ?').get(id)?.workspace_id || id);
+const TERMINAL = ['rejected', 'cancelled', 'done', 'plan_failed', 'needs_attention'];
 
 /**
  * Team Action Flow, part 1: teams, missions, the leader's plan and the user's plan approval (Gate 1).
@@ -159,7 +163,7 @@ export function deleteTeam(id) {
 }
 
 function deleteMissionRows(missionId) {
-  for (const t of ['mission_events', 'mission_approvals', 'mission_steps']) db.prepare(`DELETE FROM ${t} WHERE mission_id = ?`).run(missionId);
+  for (const t of ['mission_events', 'mission_approvals', 'mission_steps', 'mission_chats']) db.prepare(`DELETE FROM ${t} WHERE mission_id = ?`).run(missionId);
   db.prepare('DELETE FROM missions WHERE id = ?').run(missionId);
 }
 
@@ -263,6 +267,17 @@ function plannerPrompts(team, mission, { feedback = '', previousPlan = null, err
   ].join('\n\n');
 
   const parts = [`USER GOAL:\n${mission.goal}`];
+  if (mission.parent_mission_id) {
+    const files = listWorkspace(mission.id).map((f) => `- ${f.path} (${f.bytes} bytes)`).join('\n') || '(none)';
+    const earlier = db.prepare("SELECT goal, summary FROM missions WHERE workspace_id = ? OR id = ? ORDER BY created_at ASC").all(mission.workspace_id || mission.parent_mission_id, mission.workspace_id || mission.parent_mission_id)
+      .filter((x) => x.goal !== mission.goal).map((x, i) => `${i + 1}. ${clip(x.goal, 300)}${x.summary ? ` -> ${clip(x.summary, 300)}` : ''}`).join('\n');
+    parts.unshift([
+      'THIS IS AN UPDATE to a project the team already finished. The finished files are in the shared workspace; the USER GOAL below is the change they now want.',
+      `WHAT THE TEAM ALREADY DELIVERED:\n${earlier || '(see the files)'}`,
+      `FILES IN THE WORKSPACE:\n${files}`,
+      'Plan only the steps this change needs (often 1-3), use only the members whose skills fit, do not redo work that is already finished, and tell each step to change the existing files rather than start again.'
+    ].join('\n\n'));
+  }
   const answers = parseJson(mission.answers, null);
   if (answers && answers.length) parts.push(`USER ANSWERS TO YOUR QUESTIONS:\n${answers.map((a) => `Q: ${a.question}\nA: ${a.answer}`).join('\n')}`);
   if (previousPlan) parts.push(`YOUR PREVIOUS PLAN:\n${JSON.stringify(previousPlan)}`);
@@ -370,6 +385,11 @@ export function getMission(id) {
     answers: parseJson(m.answers, null),
     steps: db.prepare('SELECT * FROM mission_steps WHERE mission_id = ? ORDER BY idx ASC').all(id).map((s) => ({ ...s, depends_on: parseJson(s.depends_on, []) })),
     workspace: (() => { const files = listWorkspace(id); return { dir: workspaceDir(id), files, entry: siteEntry(files) }; })(),
+    // v1, v2, v3 ...: the first mission and every update that worked on the same files
+    versions: (() => {
+      const root = m.workspace_id || m.id;
+      return db.prepare('SELECT id, goal, status, created_at FROM missions WHERE id = ? OR workspace_id = ? ORDER BY created_at ASC, rowid ASC').all(root, root).map((v, i) => ({ ...v, version: i + 1 }));
+    })(),
     pendingApprovals: db.prepare("SELECT * FROM mission_approvals WHERE mission_id = ? AND status = 'pending' ORDER BY created_at ASC, rowid ASC").all(id).map((a) => ({ ...a, payload: parseJson(a.payload, null) })),
     pendingApproval: (() => {
       const a = db.prepare("SELECT * FROM mission_approvals WHERE mission_id = ? AND status = 'pending' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(id);
@@ -383,7 +403,7 @@ export function listMissions({ teamId = null, status = null } = {}) {
   const where = [], args = [];
   if (teamId) { where.push('team_id = ?'); args.push(teamId); }
   if (status) { where.push('status = ?'); args.push(status); }
-  return db.prepare(`SELECT id, team_id, goal, status, summary, revision, created_at, updated_at FROM missions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 200`).all(...args);
+  return db.prepare(`SELECT id, team_id, goal, status, summary, revision, parent_mission_id, created_at, updated_at FROM missions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 200`).all(...args);
 }
 
 /** The user's chat message to the team leader becomes a mission; the leader plans it. */
@@ -395,6 +415,27 @@ export async function createMission({ teamId, goal, settings = {}, generate = nu
   const id = randomUUID();
   db.prepare("INSERT INTO missions (id, team_id, goal, status) VALUES (?, ?, ?, 'planning')").run(id, teamId, text);
   logEvent(id, 'created', 'user', text);
+  return runPlanning(id, { settings, generate });
+}
+
+/**
+ * "Update this": a change request on a finished mission. It becomes a new mission that shares the files of the
+ * one it updates; the leader plans only what the change needs, and the same approval gates apply.
+ * Only one update at a time per set of files, so two missions never write the same files together.
+ */
+export async function createFollowUp(parentId, { change, settings = {}, generate = null } = {}) {
+  const parent = requireMission(parentId, 'done');
+  const text = clip(change, 4000).trim();
+  if (text.length < 3) throw new MissionError('Tell the team what should change.');
+  const root = parent.workspace_id || parent.id;
+  const marks = TERMINAL.map(() => '?').join(',');
+  const busy = db.prepare(`SELECT COUNT(*) AS n FROM missions WHERE (id = ? OR workspace_id = ?) AND status NOT IN (${marks})`).get(root, root, ...TERMINAL).n;
+  if (busy) throw new MissionError('An update to this project is already in progress. Finish or cancel it first.', 409);
+  if (!getTeam(parent.team_id)) throw new MissionError('The team of this project was removed.', 404);
+  const id = randomUUID();
+  db.prepare("INSERT INTO missions (id, team_id, goal, status, parent_mission_id, workspace_id) VALUES (?, ?, ?, 'planning', ?, ?)").run(id, parent.team_id, text, parent.id, root);
+  logEvent(id, 'created', 'user', `Update to: ${clip(parent.goal, 200)}`);
+  logEvent(parent.id, 'update_requested', 'user', `Update asked: ${clip(text, 300)}`, { missionId: id });
   return runPlanning(id, { settings, generate });
 }
 
@@ -483,4 +524,4 @@ export function deleteMission(missionId) {
   return true;
 }
 
-export default { importLegacyTeams, createTeam, updateTeam, deleteTeam, getTeam, listTeams, createMission, answerQuestions, resolvePlanApproval, cancelMission, deleteMission, getMission, listMissions };
+export default { importLegacyTeams, createTeam, updateTeam, deleteTeam, getTeam, listTeams, createMission, createFollowUp, answerQuestions, resolvePlanApproval, cancelMission, deleteMission, getMission, listMissions };

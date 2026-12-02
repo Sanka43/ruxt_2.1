@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel, BOARD_COLUMNS, boardColumnOf, groupBoard, teamActivityLabel
+  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel, BOARD_COLUMNS, boardColumnOf, groupBoard, teamActivityLabel, agentStateInfo, QUICK_QUESTIONS, versionsInfo
 } from '../../../src/lib/missionUi.js';
 
 test('every server status has a friendly label; unknown ones do not crash', () => {
@@ -100,6 +100,16 @@ test('team activity says who needs the user first', () => {
   assert.deepEqual(teamActivityLabel('c', att), { tone: 'busy', text: '3 working' });
   assert.equal(teamActivityLabel('z', att), null);
   assert.equal(teamActivityLabel('a', null), null);
+});
+
+test('teammate states, quick questions and versions', () => {
+  for (const s of ['working', 'needs_you', 'stuck', 'waiting', 'done']) assert.ok(agentStateInfo(s).label);
+  assert.equal(agentStateInfo('weird').tone, 'idle');
+  assert.ok(QUICK_QUESTIONS.length >= 3);
+  const v = versionsInfo({ id: 'b', versions: [{ id: 'a', status: 'done', version: 1 }, { id: 'b', status: 'running', version: 2 }] });
+  assert.deepEqual(v.map((x) => [x.current, x.active]), [[false, false], [true, true]]);
+  assert.deepEqual(versionsInfo(null), []);
+  assert.deepEqual(versionsInfo({ id: 'a' }), []);
 });
 
 test('file links are encoded per segment so folders keep working', () => {

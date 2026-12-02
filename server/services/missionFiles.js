@@ -21,7 +21,10 @@ const SPECIAL_NAMES = new Set(['dockerfile', 'makefile', 'license', '.gitignore'
 // stored as plain text but never something a double-click would run
 const FORBIDDEN_EXT = new Set(['exe', 'bat', 'cmd', 'ps1', 'dll', 'msi', 'com', 'scr', 'jar', 'vbs', 'lnk']);
 
-export const workspaceDir = (missionId) => path.join(missionDir(missionId), 'workspace');
+// An update to a finished mission works on the SAME files, so a mission id may map to another id's workspace.
+let workspaceOwner = (id) => id;
+export function setWorkspaceOwnerResolver(fn) { workspaceOwner = typeof fn === 'function' ? fn : (id) => id; }
+export const workspaceDir = (missionId) => path.join(missionDir(workspaceOwner(missionId) || missionId), 'workspace');
 
 /** A safe relative path inside the workspace, or an Error saying why not. */
 export function cleanRelPath(raw) {

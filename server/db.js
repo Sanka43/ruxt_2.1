@@ -248,6 +248,20 @@ for (const col of [
 try { db.prepare('ALTER TABLE missions ADD COLUMN report_path TEXT').run(); } catch (_) {}
 for (const col of ['source_team_id TEXT', 'legacy_id TEXT']) { try { db.prepare(`ALTER TABLE teams ADD COLUMN ${col}`).run(); } catch (_) {} }
 try { db.prepare('ALTER TABLE missions ADD COLUMN milestone_round INTEGER DEFAULT 0').run(); } catch (_) {}
+// Follow-up missions: an update to a finished mission shares its files (workspace_id points at the first mission)
+for (const col of ['parent_mission_id TEXT', 'workspace_id TEXT']) { try { db.prepare(`ALTER TABLE missions ADD COLUMN ${col}`).run(); } catch (_) {} }
+// What the user asked a teammate about a mission, and the teammate's answers
+db.exec(`
+  CREATE TABLE IF NOT EXISTS mission_chats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id TEXT NOT NULL,
+    agent_slug TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_mission_chats ON mission_chats(mission_id, agent_slug, id);
+`);
 
 // Clean up any empty chat sessions without messages on startup
 try {

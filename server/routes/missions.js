@@ -6,6 +6,7 @@ import {
 
 import { startMission, pauseMission, resumeMission, resolveApproval, retryFailedSteps } from '../services/missionRunner.js';
 import { resolveWorkspaceFile } from '../services/missionFiles.js';
+import { teamBoard, teamFiles, attention } from '../services/teamHub.js';
 
 // Team Action Flow API: teams, and missions the user gives to a team leader.
 //   POST /api/teams-flow/missions            { teamId, goal }            -> leader plans (or asks questions)
@@ -29,6 +30,9 @@ router.get('/teams/:id', wrap((req) => {
   if (!team) throw new MissionError('Team not found', 404);
   return { team };
 }));
+router.get('/attention', wrap(() => attention()));
+router.get('/teams/:id/board', wrap((req) => teamBoard(req.params.id)));
+router.get('/teams/:id/files', wrap((req) => teamFiles(req.params.id)));
 router.post('/teams/import-legacy', wrap((req) => importLegacyTeams(req.body?.teams)));
 router.post('/teams', wrap((req) => ({ team: createTeam(req.body || {}) })));
 router.put('/teams/:id', wrap((req) => ({ team: updateTeam(req.params.id, req.body || {}) })));

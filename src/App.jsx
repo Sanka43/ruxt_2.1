@@ -9,8 +9,9 @@ import BrowserLivePanel from './components/BrowserLivePanel.jsx';
 import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
-import MissionControlView from './components/MissionControlView.jsx';
+import TeamsHub from './components/TeamsHub.jsx';
 import { syncTeams, teamsApi } from './lib/teamsApi.js';
+import { teamActivityLabel } from './lib/missionUi.js';
 import Sidebar from './components/Sidebar.jsx';
 import { 
   Bot, 
@@ -80,6 +81,8 @@ import {
   Clock,
   MessageSquarePlus,
   ArrowUpRight,
+  ArrowLeft,
+  FolderOpen,
   Rocket
 } from 'lucide-react';
 
@@ -778,8 +781,23 @@ export default function App() {
   // list is moved over once by syncTeams.
   const [customTeams, setCustomTeams] = useState([]);
   const [teamsVersion, setTeamsVersion] = useState(0);
-  const [missionTeamId, setMissionTeamId] = useState(null);
+  const [openTeamId, setOpenTeamId] = useState(null);
+  const [teamAttention, setTeamAttention] = useState(null);
   const [newTeamSupervisor, setNewTeamSupervisor] = useState('');
+  // What is waiting for the user across all teams (drives the "needs you" badges)
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      try {
+        const r = await fetch('/api/teams-flow/attention');
+        const j = await r.json();
+        if (!stop && j?.success) setTeamAttention(j);
+      } catch (_) { /* server restarting */ }
+    };
+    load();
+    const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
   const refreshTeams = async () => {
     try {
       setCustomTeams(await syncTeams());
@@ -984,8 +1002,8 @@ export default function App() {
 
   // "Give the team a task": the leader plans it, the team does it, and you approve at the gates
   const handleStartTeamChat = (team) => {
-    setMissionTeamId(team.id);
-    setActiveTab('missions');
+    setOpenTeamId(team.id);
+    setActiveTab('teams');
     setSelectedAgentUi(null);
   };
 
@@ -2495,8 +2513,8 @@ export default function App() {
         onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
         activeTab={activeTab}
         selectedAgentUi={selectedAgentUi}
-        onGoto={(tab) => { setActiveTab(tab); setSelectedAgentUi(null); }}
-        pendingTasks={tasks.filter(t => t.status !== 'done').length}
+        onGoto={(tab) => { if (tab === 'teams') setOpenTeamId(null); setActiveTab(tab); setSelectedAgentUi(null); }}
+        needsYou={teamAttention?.total || 0}
         specialistCount={allSidebarAgents.length}
         marketplaceCount={marketplaceAgents.length}
         customTeams={customTeams}
@@ -3050,6 +3068,20 @@ export default function App() {
               onOpenMarketplace={() => setActiveTab('marketplace')}
               onOpenTasks={() => { setActiveTab('tasks'); setSelectedAgentUi(null); }}
             />
+          ) : activeTab === 'teams' && customTeams.some((t) => t.id === openTeamId) ? (
+            <div className="h-full flex flex-col p-4 overflow-hidden">
+              <TeamsHub
+                key={openTeamId}
+                team={customTeams.find((t) => t.id === openTeamId)}
+                agents={agents}
+                teamsVersion={teamsVersion}
+                attention={teamAttention}
+                getAgentAvatar={getAgentAvatar}
+                onBack={() => setOpenTeamId(null)}
+                onTeamsChanged={refreshTeams}
+                onDelete={() => promptDeleteTeam(customTeams.find((t) => t.id === openTeamId))}
+              />
+            </div>
           ) : activeTab === 'teams' ? (
             /* Specialist Teams & Squads View */
             <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -3090,6 +3122,15 @@ export default function App() {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New team</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('tasks')}
+                    className="min-h-[44px] px-5 rounded-full bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 text-sm font-bold transition flex items-center gap-2 cursor-pointer"
+                    title="The task board from before teams ran missions"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Older projects{tasks.filter(t => t.status !== 'done').length ? ` (${tasks.filter(t => t.status !== 'done').length})` : ''}</span>
                   </button>
                   <button
                     type="button"
@@ -3149,6 +3190,12 @@ export default function App() {
                                 <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
                                   {teamSpecialists.length} specialists, led by RuXt{team.supervisor ? `, reviewed by ${(specialistAgents.find(a => a.slug === team.supervisor) || {}).name || team.supervisor}` : ''}
                                 </span>
+                                {(() => {
+                                  const act = teamActivityLabel(team.id, teamAttention);
+                                  return act ? (
+                                    <span className={`block mt-1 w-fit px-2 py-0.5 rounded-full text-[10px] font-bold ${act.tone === 'you' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-sky-500/15 text-sky-600 dark:text-sky-300'}`}>{act.text}</span>
+                                  ) : null;
+                                })()}
                               </div>
                             </div>
 
@@ -3213,10 +3260,10 @@ export default function App() {
                             type="button"
                             onClick={() => handleStartTeamChat(team)}
                             className="flex-1 min-h-[44px] px-4 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
-                            title="Give the team leader a task"
+                            title="Give the team a task, see its board and files"
                           >
                             <Rocket className="w-3.5 h-3.5" />
-                            <span>Give the team a task</span>
+                            <span>Open team</span>
                           </button>
                         </div>
                       </div>
@@ -4406,19 +4453,14 @@ export default function App() {
                 </div>
               )}
             </div>
-          ) : activeTab === 'missions' ? (
-            <div className="h-full flex flex-col p-4 overflow-hidden">
-              <MissionControlView
-                agents={agents}
-                initialTeamId={missionTeamId}
-                teamsVersion={teamsVersion}
-                onCreateTeam={() => setIsCreateTeamOpen(true)}
-                onTeamsChanged={refreshTeams}
-              />
-            </div>
           ) : activeTab === 'tasks' ? (
-            /* Modern Interactive Kanban Pipeline View */
-            <div className="h-full flex flex-col p-4 overflow-hidden">
+            /* Older projects: the Kanban board from before teams ran missions. Reached from My teams. */
+            <div className="h-full flex flex-col p-4 overflow-hidden gap-2">
+              <div>
+                <button type="button" onClick={() => { setOpenTeamId(null); setActiveTab('teams'); }} className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border border-[var(--rx-line)] text-sm font-semibold hover:bg-[var(--rx-soft)] cursor-pointer">
+                  <ArrowLeft className="w-4 h-4" /> Back to My teams
+                </button>
+              </div>
               <KanbanBoard
                 tasks={tasks}
                 agents={agents}

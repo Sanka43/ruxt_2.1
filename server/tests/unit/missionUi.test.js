@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel
+  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel, BOARD_COLUMNS, boardColumnOf, groupBoard, teamActivityLabel
 } from '../../../src/lib/missionUi.js';
 
 test('every server status has a friendly label; unknown ones do not crash', () => {
@@ -77,6 +77,29 @@ test('time labels tolerate sqlite and ISO timestamps and garbage', () => {
   assert.ok(timeLabel('2026-12-02T10:11:12.000Z').length > 0);
   assert.equal(timeLabel('nope'), '');
   assert.equal(timeLabel(null), '');
+});
+
+test('board cards land in the right column and problems stay visible', () => {
+  const col = (status) => boardColumnOf({ status });
+  assert.equal(col('pending'), 'waiting');
+  assert.equal(col('ready'), 'waiting');
+  assert.equal(col('running'), 'working');
+  assert.equal(col('awaiting_approval'), 'you');
+  for (const s of ['done', 'failed', 'blocked', 'rejected', 'skipped']) assert.equal(col(s), 'done');
+  const g = groupBoard([{ status: 'running' }, { status: 'done' }, { status: 'failed' }]);
+  assert.deepEqual(Object.keys(g), BOARD_COLUMNS.map((c) => c.key));
+  assert.equal(g.working.length, 1);
+  assert.equal(g.done.length, 2);
+  assert.equal(groupBoard().waiting.length, 0);
+});
+
+test('team activity says who needs the user first', () => {
+  const att = { perTeam: { a: 2, b: 1 }, working: { a: 1, c: 3 } };
+  assert.deepEqual(teamActivityLabel('a', att), { tone: 'you', text: '2 need you' });
+  assert.deepEqual(teamActivityLabel('b', att), { tone: 'you', text: '1 needs you' });
+  assert.deepEqual(teamActivityLabel('c', att), { tone: 'busy', text: '3 working' });
+  assert.equal(teamActivityLabel('z', att), null);
+  assert.equal(teamActivityLabel('a', null), null);
 });
 
 test('file links are encoded per segment so folders keep working', () => {

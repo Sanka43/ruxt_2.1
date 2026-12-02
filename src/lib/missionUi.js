@@ -85,6 +85,39 @@ export const GATE_OPTIONS = {
   milestone: [{ decision: 'approve', label: 'Approve the work', primary: true }, { decision: 'revise', label: 'Send back for changes', needsNote: true }, { decision: 'reject', label: 'Reject' }]
 };
 
+/** Board columns on the team's Board tab, in order. */
+export const BOARD_COLUMNS = [
+  { key: 'waiting', label: 'Waiting' },
+  { key: 'working', label: 'Working' },
+  { key: 'you', label: 'Needs you' },
+  { key: 'done', label: 'Done' }
+];
+
+/** Which column a step card sits in. Problems stay visible in Done, shown red, so they are not lost. */
+export function boardColumnOf(card) {
+  const s = card?.status;
+  if (s === 'awaiting_approval') return 'you';
+  if (s === 'running') return 'working';
+  if (['done', 'failed', 'blocked', 'rejected', 'skipped'].includes(s)) return 'done';
+  // a step that is waiting while its mission is asking the user something: the mission needs them, not the step
+  return 'waiting';
+}
+
+export function groupBoard(cards = []) {
+  const out = Object.fromEntries(BOARD_COLUMNS.map((c) => [c.key, []]));
+  for (const c of cards) out[boardColumnOf(c)].push(c);
+  return out;
+}
+
+/** "2 need you" style line for a team card on the My teams list. */
+export function teamActivityLabel(teamId, att) {
+  const need = att?.perTeam?.[teamId] || 0;
+  const busy = att?.working?.[teamId] || 0;
+  if (need) return { tone: 'you', text: `${need} need${need === 1 ? 's' : ''} you` };
+  if (busy) return { tone: 'busy', text: `${busy} working` };
+  return null;
+}
+
 /** The finished work as one Markdown file the user can save. */
 export function buildReportMarkdown(mission) {
   if (!mission) return '';

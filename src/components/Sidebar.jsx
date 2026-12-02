@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Home,
   Users,
-  FolderOpen,
   Search,
   Plus,
   ChevronLeft,
@@ -91,7 +90,7 @@ export default function Sidebar({
   activeTab,
   selectedAgentUi,
   onGoto,
-  pendingTasks = 0,
+  needsYou = 0,
   specialistCount = 0,
   marketplaceCount = 0,
   customTeams = [],
@@ -127,9 +126,7 @@ export default function Sidebar({
             R
           </button>
           <NavItem collapsed icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} />
-          <NavItem collapsed icon={Users} label="My teams" active={is('teams')} onClick={() => onGoto('teams')} badge={customTeams.length || null} />
-          <NavItem collapsed icon={Rocket} label="Missions" active={is('missions')} onClick={() => onGoto('missions')} />
-          <NavItem collapsed icon={FolderOpen} label="Projects" active={is('tasks')} onClick={() => onGoto('tasks')} badge={pendingTasks || null} />
+          <NavItem collapsed icon={Users} label="My teams" active={is('teams') || is('tasks')} onClick={() => onGoto('teams')} badge={needsYou || customTeams.length || null} />
           <NavItem collapsed icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} />
           <NavItem collapsed icon={Video} label="Team meeting" active={isBoardRoomOpen} onClick={onToggleBoardRoom} />
           <button
@@ -164,9 +161,7 @@ export default function Sidebar({
           {/* Main navigation */}
           <nav className="flex flex-col gap-1" aria-label="Main">
             <NavItem icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} badge={specialistCount} />
-            <NavItem icon={Users} label="My teams" active={is('teams')} onClick={() => onGoto('teams')} badge={customTeams.length} />
-            <NavItem icon={Rocket} label="Missions" active={is('missions')} onClick={() => onGoto('missions')} title="Give a task to a team leader and approve the work" />
-            <NavItem icon={FolderOpen} label="My projects" active={is('tasks')} onClick={() => onGoto('tasks')} badge={pendingTasks} title="Everything your team is working on" />
+            <NavItem icon={Users} label="My teams" active={is('teams') || is('tasks')} onClick={() => onGoto('teams')} badge={needsYou || customTeams.length} title={needsYou ? `${needsYou} waiting for you` : 'Your teams, their tasks, board and files'} />
             <NavItem icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} badge={marketplaceCount} />
             <NavItem
               icon={Video}

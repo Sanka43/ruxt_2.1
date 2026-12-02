@@ -381,11 +381,12 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
 
 // ───────────────────────── the screen ─────────────────────────
 
-export default function MissionControlView({ agents = [], initialTeamId = null, teamsVersion = 0, onCreateTeam = null, onTeamsChanged = null }) {
+// `fixedTeamId`: shown inside one team's page (the team picker and "+ Team" are hidden).
+export default function MissionControlView({ agents = [], initialTeamId = null, fixedTeamId = null, initialMissionId = null, teamsVersion = 0, onCreateTeam = null, onTeamsChanged = null }) {
   const [teams, setTeams] = useState([]);
-  const [teamId, setTeamId] = useState(null);
+  const [teamId, setTeamId] = useState(fixedTeamId);
   const [missions, setMissions] = useState([]);
-  const [missionId, setMissionId] = useState(null);
+  const [missionId, setMissionId] = useState(initialMissionId);
   const [mission, setMission] = useState(null);
   const [goal, setGoal] = useState('');
   const [creatingTeam, setCreatingTeam] = useState(false);
@@ -400,10 +401,11 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
     try {
       const { teams: list } = await call('GET', '/teams');
       setTeams(list);
+      if (fixedTeamId) { setTeamId(fixedTeamId); return; }
       setTeamId((cur) => (cur && list.some((t) => t.id === cur) ? cur
         : initialTeamId && list.some((t) => t.id === initialTeamId) ? initialTeamId : list[0]?.id || null));
     } catch (err) { setError(err.message); } finally { setLoaded(true); }
-  }, [initialTeamId]);
+  }, [initialTeamId, fixedTeamId]);
   const loadMissions = useCallback(async (id) => {
     if (!id) { setMissions([]); return; }
     try { setMissions((await call('GET', `/missions?teamId=${encodeURIComponent(id)}`)).missions); } catch (_) { /* keep the old list */ }
@@ -416,7 +418,14 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
 
   useEffect(() => { loadTeams(); }, [loadTeams, teamsVersion]);
   useEffect(() => { if (initialTeamId) setTeamId(initialTeamId); }, [initialTeamId]);
-  useEffect(() => { loadMissions(teamId); setMissionId(null); setMission(null); }, [teamId, loadMissions]);
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    loadMissions(teamId);
+    // keep a mission opened by a link on the very first load; any later team change starts clean
+    if (firstLoad.current && initialMissionId) { firstLoad.current = false; return; }
+    firstLoad.current = false;
+    setMissionId(null); setMission(null);
+  }, [teamId, loadMissions]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setMission((cur) => (cur && cur.id === missionId ? cur : null)); if (missionId) loadMission(missionId); }, [missionId, loadMission]);
 
   // keep the open mission fresh while anything can still change
@@ -467,11 +476,13 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
     <div className="h-full min-h-0 flex gap-4" style={{ color: 'var(--rx-ink)' }}>
       {/* left: teams and their missions */}
       <aside className="w-72 shrink-0 flex flex-col gap-3 overflow-y-auto" aria-label="Teams and missions">
-        <div className="flex items-center gap-2">
-          <Rocket className="w-5 h-5 text-[var(--rx-green)]" />
-          <h1 className="text-lg font-extrabold flex-1">Missions</h1>
-          <button type="button" className={btnPlain} onClick={() => (onCreateTeam ? onCreateTeam() : setCreatingTeam(true))} aria-label="New team"><Plus className="w-4 h-4" /> Team</button>
-        </div>
+        {fixedTeamId ? null : (
+          <div className="flex items-center gap-2">
+            <Rocket className="w-5 h-5 text-[var(--rx-green)]" />
+            <h1 className="text-lg font-extrabold flex-1">Missions</h1>
+            <button type="button" className={btnPlain} onClick={() => (onCreateTeam ? onCreateTeam() : setCreatingTeam(true))} aria-label="New team"><Plus className="w-4 h-4" /> Team</button>
+          </div>
+        )}
 
         {creatingTeam ? (
           <NewTeamForm agents={agents} onCancel={() => setCreatingTeam(false)} onCreated={async (t) => { setCreatingTeam(false); await loadTeams(); setTeamId(t.id); }} />
@@ -486,7 +497,7 @@ export default function MissionControlView({ agents = [], initialTeamId = null, 
           </div>
         ) : null}
 
-        {teams.length > 0 ? (
+        {teams.length > 0 && !fixedTeamId ? (
           <select className={field} value={teamId || ''} onChange={(e) => setTeamId(e.target.value)} aria-label="Active team">
             {teams.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.members.length})</option>)}
           </select>

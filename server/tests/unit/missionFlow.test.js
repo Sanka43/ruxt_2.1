@@ -173,3 +173,31 @@ test('empty goal and unknown team are refused', async () => {
   await assert.rejects(() => svc.createMission({ teamId: team.id, goal: ' ' }), /goal is empty/);
   await assert.rejects(() => svc.createMission({ teamId: 'nope', goal: 'hello there' }), /Team not found/);
 });
+
+test('teams saved in the browser move to the server once; missing agents are dropped, empty teams skipped', () => {
+  const legacy = [
+    { id: 'team-a', title: 'Old squad', description: 'from localStorage', agentSlugs: ['julian-vance', 'ghost-agent', 'ruxt'] },
+    { id: 'team-b', title: 'Ghosts', agentSlugs: ['ghost-agent'] },
+    { id: '', title: 'No id', agentSlugs: ['julian-vance'] }
+  ];
+  const first = svc.importLegacyTeams(legacy);
+  assert.equal(first.imported.length, 1);
+  const team = svc.getTeam(first.imported[0].teamId);
+  assert.equal(team.name, 'Old squad');
+  assert.equal(team.leader_slug, 'ruxt');
+  assert.deepEqual(team.members.map((m) => m.slug), ['julian-vance']);
+  assert.deepEqual(first.skipped.map((s) => s.title), ['Ghosts', 'No id']);
+  const again = svc.importLegacyTeams(legacy);
+  assert.equal(again.imported.length, 0);
+  assert.equal(again.skipped.find((s) => s.id === 'team-a').reason, 'already imported');
+  assert.deepEqual(svc.importLegacyTeams('nonsense'), { imported: [], skipped: [] });
+});
+
+test('installing the same catalog team again replaces it instead of duplicating', () => {
+  const a = svc.createTeam({ name: 'Marketing', members: ['julian-vance'], sourceTeamId: 'marketing-team' });
+  const b = svc.createTeam({ name: 'Marketing v2', members: ['amara-okoye', 'julian-vance'], sourceTeamId: 'marketing-team' });
+  assert.equal(b.id, a.id);
+  assert.equal(b.name, 'Marketing v2');
+  assert.equal(b.members.length, 2);
+  assert.equal(svc.listTeams().filter((t) => t.source_team_id === 'marketing-team').length, 1);
+});

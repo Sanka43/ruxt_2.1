@@ -349,7 +349,7 @@ function MissionPanel({ mission, busy, error, setError, actions }) {
 
 // ───────────────────────── the screen ─────────────────────────
 
-export default function MissionControlView({ agents = [] }) {
+export default function MissionControlView({ agents = [], initialTeamId = null, teamsVersion = 0, onCreateTeam = null, onTeamsChanged = null }) {
   const [teams, setTeams] = useState([]);
   const [teamId, setTeamId] = useState(null);
   const [missions, setMissions] = useState([]);
@@ -368,9 +368,10 @@ export default function MissionControlView({ agents = [] }) {
     try {
       const { teams: list } = await call('GET', '/teams');
       setTeams(list);
-      setTeamId((cur) => (cur && list.some((t) => t.id === cur) ? cur : list[0]?.id || null));
+      setTeamId((cur) => (cur && list.some((t) => t.id === cur) ? cur
+        : initialTeamId && list.some((t) => t.id === initialTeamId) ? initialTeamId : list[0]?.id || null));
     } catch (err) { setError(err.message); } finally { setLoaded(true); }
-  }, []);
+  }, [initialTeamId]);
   const loadMissions = useCallback(async (id) => {
     if (!id) { setMissions([]); return; }
     try { setMissions((await call('GET', `/missions?teamId=${encodeURIComponent(id)}`)).missions); } catch (_) { /* keep the old list */ }
@@ -381,7 +382,8 @@ export default function MissionControlView({ agents = [] }) {
     try { setMission((await call('GET', `/missions/${id}`)).mission); } catch (err) { if (/not found/i.test(err.message)) { setMission(null); setMissionId(null); } } finally { inflight.current = false; }
   }, []);
 
-  useEffect(() => { loadTeams(); }, [loadTeams]);
+  useEffect(() => { loadTeams(); }, [loadTeams, teamsVersion]);
+  useEffect(() => { if (initialTeamId) setTeamId(initialTeamId); }, [initialTeamId]);
   useEffect(() => { loadMissions(teamId); setMissionId(null); setMission(null); }, [teamId, loadMissions]);
   useEffect(() => { setMission((cur) => (cur && cur.id === missionId ? cur : null)); if (missionId) loadMission(missionId); }, [missionId, loadMission]);
 
@@ -435,7 +437,7 @@ export default function MissionControlView({ agents = [] }) {
         <div className="flex items-center gap-2">
           <Rocket className="w-5 h-5 text-[var(--rx-green)]" />
           <h1 className="text-lg font-extrabold flex-1">Missions</h1>
-          <button type="button" className={btnPlain} onClick={() => setCreatingTeam(true)} aria-label="New team"><Plus className="w-4 h-4" /> Team</button>
+          <button type="button" className={btnPlain} onClick={() => (onCreateTeam ? onCreateTeam() : setCreatingTeam(true))} aria-label="New team"><Plus className="w-4 h-4" /> Team</button>
         </div>
 
         {creatingTeam ? (
@@ -447,7 +449,7 @@ export default function MissionControlView({ agents = [] }) {
             <Users className="w-6 h-6 text-[var(--rx-muted)]" />
             <div className="font-bold">Build your first team</div>
             <div className="text-[var(--rx-muted)]">Pick a few specialists. Then give the leader a task and the team does the work, asking you at the important moments.</div>
-            <button type="button" className={btnPrimary} onClick={() => setCreatingTeam(true)}><Plus className="w-4 h-4" /> Create a team</button>
+            <button type="button" className={btnPrimary} onClick={() => (onCreateTeam ? onCreateTeam() : setCreatingTeam(true))}><Plus className="w-4 h-4" /> Create a team</button>
           </div>
         ) : null}
 
@@ -457,8 +459,20 @@ export default function MissionControlView({ agents = [] }) {
           </select>
         ) : null}
         {team ? (
-          <div className="text-xs text-[var(--rx-muted)] px-1">
-            Leader: {team.leader_slug} · {team.members.map((m) => m.name || m.slug).join(', ')}{team.supervisor_slug ? ` · Reviewer: ${team.supervisor_slug}` : ' · No reviewer'}
+          <div className="text-xs text-[var(--rx-muted)] px-1 space-y-1.5">
+            <div>Leader: {team.leader_slug} · {team.members.map((m) => m.name || m.slug).join(', ')}</div>
+            <label className="flex items-center gap-2">
+              <span className="shrink-0 font-semibold">Reviewer</span>
+              <select
+                className={`${field} !py-1 text-xs`}
+                aria-label="Quality reviewer"
+                value={team.supervisor_slug || ''}
+                onChange={(e) => run(async () => { await call('PUT', `/teams/${team.id}`, { supervisor: e.target.value || null }); await loadTeams(); onTeamsChanged?.(); })}
+              >
+                <option value="">None: steps are not checked</option>
+                {agents.filter((a) => a.slug && a.slug !== 'ruxt' && a.slug !== 'packages').map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+              </select>
+            </label>
           </div>
         ) : null}
 

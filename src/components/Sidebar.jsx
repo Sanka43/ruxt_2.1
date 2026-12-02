@@ -246,10 +246,10 @@ export default function Sidebar({
                         type="button"
                         onClick={() => onStartTeamChat(team)}
                         className="min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-full bg-[var(--rx-green)] hover:brightness-110 text-white text-[13px] font-bold transition cursor-pointer"
-                        title="Talk to the whole team at once"
+                        title="Give the team leader a task"
                       >
-                        <MessageSquare className="w-4 h-4" />
-                        Talk to the team
+                        <Rocket className="w-4 h-4" />
+                        Give the team a task
                       </button>
                       {members.map((slug) => {
                         const agent =

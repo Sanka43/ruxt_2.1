@@ -246,6 +246,7 @@ for (const col of [
 }
 
 try { db.prepare('ALTER TABLE missions ADD COLUMN report_path TEXT').run(); } catch (_) {}
+for (const col of ['source_team_id TEXT', 'legacy_id TEXT']) { try { db.prepare(`ALTER TABLE teams ADD COLUMN ${col}`).run(); } catch (_) {} }
 try { db.prepare('ALTER TABLE missions ADD COLUMN milestone_round INTEGER DEFAULT 0').run(); } catch (_) {}
 
 // Clean up any empty chat sessions without messages on startup

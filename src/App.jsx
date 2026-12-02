@@ -10,6 +10,7 @@ import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPane
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
 import MissionControlView from './components/MissionControlView.jsx';
+import { syncTeams, teamsApi } from './lib/teamsApi.js';
 import Sidebar from './components/Sidebar.jsx';
 import { 
   Bot, 
@@ -78,7 +79,8 @@ import {
   History,
   Clock,
   MessageSquarePlus,
-  ArrowUpRight
+  ArrowUpRight,
+  Rocket
 } from 'lucide-react';
 
 function EngineStatusControl({ providerId, currentStatus, onSetStatus }) {
@@ -772,39 +774,22 @@ export default function App() {
   const [isAnalyzingSquad, setIsAnalyzingSquad] = useState(false);
   const [showMismatchConfirmModal, setShowMismatchConfirmModal] = useState(false);
   const [teamToDelete, setTeamToDelete] = useState(null);
-  const [customTeams, setCustomTeams] = useState(() => {
+  // Teams live on the server (so the team leader can run missions with them). The old browser-only
+  // list is moved over once by syncTeams.
+  const [customTeams, setCustomTeams] = useState([]);
+  const [teamsVersion, setTeamsVersion] = useState(0);
+  const [missionTeamId, setMissionTeamId] = useState(null);
+  const [newTeamSupervisor, setNewTeamSupervisor] = useState('');
+  const refreshTeams = async () => {
     try {
-      const saved = localStorage.getItem('ruxt_custom_teams');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          // Exclude 'ruxt' slug from custom team members as RuXt has leader access to all teams
-          return parsed.map(t => ({
-            ...t,
-            agentSlugs: (t.agentSlugs || []).filter(s => s !== 'ruxt')
-          })).filter(t => t.agentSlugs.length > 0);
-        }
-      }
-    } catch (_) {}
-    return [
-      {
-        id: 'team-core',
-        title: 'Core Dev Squad',
-        description: 'Frontend Architecture and Cloud Infrastructure',
-        agentSlugs: ['julian-vance', 'noah-reed']
-      }
-    ];
-  });
-
-  // Persist custom teams to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem('ruxt_custom_teams', JSON.stringify(customTeams));
-    } catch (_) {}
-  }, [customTeams]);
+      setCustomTeams(await syncTeams());
+      setTeamsVersion((v) => v + 1);
+    } catch (_) { /* server restarting: the list stays as it was */ }
+  };
+  useEffect(() => { refreshTeams(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expanded teams map for accordion view
-  const [expandedTeams, setExpandedTeams] = useState({ 'team-core': true });
+  const [expandedTeams, setExpandedTeams] = useState({});
 
   // Expanded agent chat histories map for sidebar accordion view
   const [expandedAgentHistories, setExpandedAgentHistories] = useState({ ruxt: true });
@@ -912,23 +897,26 @@ export default function App() {
       return;
     }
 
-    const team = {
-      id: 'team-' + Date.now(),
+    teamsApi.create({
       title: newTeamTitle.trim(),
       description: newTeamDescription.trim(),
       agentSlugs: selectedSlugs,
-      createdAt: new Date().toISOString()
-    };
-
-    setCustomTeams(prev => [team, ...prev]);
-    setExpandedTeams(prev => ({ ...prev, [team.id]: true }));
-    showNotification(`✓ Team "${team.title}" created with ${selectedSlugs.length} specialists!`);
-    setNewTeamTitle('');
-    setNewTeamDescription('');
-    setNewTeamSelectedAgents(['julian-vance']);
-    setSquadAlignment({ mismatched: [], recommended: [], aligned: [] });
-    setShowMismatchConfirmModal(false);
-    setIsCreateTeamOpen(false);
+      supervisor: newTeamSupervisor || null
+    }).then(async (team) => {
+      await refreshTeams();
+      setExpandedTeams(prev => ({ ...prev, [team.id]: true }));
+      showNotification(`✓ Team "${team.title}" created with ${selectedSlugs.length} specialists!`);
+      setNewTeamTitle('');
+      setNewTeamDescription('');
+      setNewTeamSelectedAgents(['julian-vance']);
+      setNewTeamSupervisor('');
+      setSquadAlignment({ mismatched: [], recommended: [], aligned: [] });
+      setShowMismatchConfirmModal(false);
+      setIsCreateTeamOpen(false);
+    }).catch((err) => {
+      setShowMismatchConfirmModal(false);
+      showNotification(err.message || 'Could not create the team', 'error');
+    });
   };
 
   const handleCreateTeam = (e) => {
@@ -965,10 +953,11 @@ export default function App() {
 
   const confirmDeleteTeam = () => {
     if (!teamToDelete) return;
-    const deletedTitle = teamToDelete.title;
-    setCustomTeams(prev => prev.filter(t => t.id !== teamToDelete.id));
-    showNotification(`Squad "${deletedTitle}" deleted`);
+    const { id, title } = teamToDelete;
     setTeamToDelete(null);
+    teamsApi.remove(id)
+      .then(() => { showNotification(`Team "${title}" deleted`); return refreshTeams(); })
+      .catch((err) => showNotification(err.message || 'Could not delete the team', 'error'));
   };
 
   const handleDeleteTeam = (teamId, e) => {
@@ -976,9 +965,6 @@ export default function App() {
     const team = customTeams.find(t => t.id === teamId);
     if (team) {
       setTeamToDelete(team);
-    } else {
-      setCustomTeams(prev => prev.filter(t => t.id !== teamId));
-      showNotification('Team removed');
     }
   };
 
@@ -986,23 +972,23 @@ export default function App() {
   const handleTeamImported = (info) => {
     const slugs = [info.lead, ...info.members.filter((s) => s !== info.lead)].filter((s, i, a) => s && s !== 'ruxt' && a.indexOf(s) === i);
     if (slugs.length === 0) return;
-    const id = `team-${Date.now()}`;
-    setCustomTeams((prev) => [
-      ...prev.filter((t) => t.sourceTeamId !== info.id),
-      { id, title: info.name, description: info.description || `Imported team: ${info.name}`, agentSlugs: slugs, sourceTeamId: info.id }
-    ]);
-    setExpandedTeams((prev) => ({ ...prev, [id]: true }));
     setIsCreateTeamOpen(false);
-    showNotification(`✓ Team "${info.name}" added to My Teams`);
+    teamsApi.create({ title: info.name, description: info.description || `Imported team: ${info.name}`, agentSlugs: slugs, sourceTeamId: info.id })
+      .then(async (team) => {
+        await refreshTeams();
+        setExpandedTeams((prev) => ({ ...prev, [team.id]: true }));
+        showNotification(`✓ Team "${info.name}" added to My Teams`);
+      })
+      .catch((err) => showNotification(err.message || 'Could not add the team', 'error'));
   };
 
+  // "Give the team a task": the leader plans it, the team does it, and you approve at the gates
   const handleStartTeamChat = (team) => {
-    const leadSlug = team.agentSlugs.includes('ruxt') ? 'ruxt' : team.agentSlugs[0];
-    handleCreateSession(leadSlug, `[Squad: ${team.title}] Active Dispatch`);
-    setActiveTab('chat');
-    setIsSidebarCollapsed(true);
-    showNotification(`Started dispatch session with ${team.title}`);
+    setMissionTeamId(team.id);
+    setActiveTab('missions');
+    setSelectedAgentUi(null);
   };
+
 
   const openSettings = (category = 'overview') => {
     setSettingsCategory(category);
@@ -3161,7 +3147,7 @@ export default function App() {
                                   {team.title}
                                 </h4>
                                 <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
-                                  {teamSpecialists.length} specialists, led by RuXt
+                                  {teamSpecialists.length} specialists, led by RuXt{team.supervisor ? `, reviewed by ${(specialistAgents.find(a => a.slug === team.supervisor) || {}).name || team.supervisor}` : ''}
                                 </span>
                               </div>
                             </div>
@@ -3227,10 +3213,10 @@ export default function App() {
                             type="button"
                             onClick={() => handleStartTeamChat(team)}
                             className="flex-1 min-h-[44px] px-4 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
-                            title="Talk to the whole team"
+                            title="Give the team leader a task"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Talk to the team</span>
+                            <Rocket className="w-3.5 h-3.5" />
+                            <span>Give the team a task</span>
                           </button>
                         </div>
                       </div>
@@ -4422,7 +4408,13 @@ export default function App() {
             </div>
           ) : activeTab === 'missions' ? (
             <div className="h-full flex flex-col p-4 overflow-hidden">
-              <MissionControlView agents={agents} />
+              <MissionControlView
+                agents={agents}
+                initialTeamId={missionTeamId}
+                teamsVersion={teamsVersion}
+                onCreateTeam={() => setIsCreateTeamOpen(true)}
+                onTeamsChanged={refreshTeams}
+              />
             </div>
           ) : activeTab === 'tasks' ? (
             /* Modern Interactive Kanban Pipeline View */
@@ -4947,6 +4939,20 @@ export default function App() {
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Quality reviewer: checks every step the team does on a mission */}
+              <div className="space-y-1.5">
+                <label htmlFor="new-team-reviewer" className="text-xs font-semibold text-slate-300 block">Quality reviewer (optional)</label>
+                <select
+                  id="new-team-reviewer"
+                  value={newTeamSupervisor}
+                  onChange={(e) => setNewTeamSupervisor(e.target.value)}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs px-3 py-2 outline-none focus:border-indigo-500"
+                >
+                  <option value="">No reviewer: steps are not checked</option>
+                  {specialistAgents.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+                </select>
               </div>
 
               {/* Action Buttons */}

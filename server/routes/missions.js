@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  MissionError, listTeams, getTeam, createTeam, updateTeam, deleteTeam,
+  MissionError, listTeams, getTeam, createTeam, updateTeam, deleteTeam, importLegacyTeams,
   createMission, getMission, listMissions, answerQuestions, resolvePlanApproval, cancelMission, deleteMission
 } from '../services/missionService.js';
 
@@ -28,6 +28,7 @@ router.get('/teams/:id', wrap((req) => {
   if (!team) throw new MissionError('Team not found', 404);
   return { team };
 }));
+router.post('/teams/import-legacy', wrap((req) => importLegacyTeams(req.body?.teams)));
 router.post('/teams', wrap((req) => ({ team: createTeam(req.body || {}) })));
 router.put('/teams/:id', wrap((req) => ({ team: updateTeam(req.params.id, req.body || {}) })));
 router.delete('/teams/:id', wrap((req) => { deleteTeam(req.params.id); return {}; }));

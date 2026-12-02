@@ -81,7 +81,13 @@ export function listTeams() {
   return db.prepare('SELECT id FROM teams ORDER BY created_at DESC').all().map((r) => getTeam(r.id));
 }
 
-export function createTeam({ name, description = '', leader = 'ruxt', supervisor = null, members } = {}) {
+export function createTeam({ name, description = '', leader = 'ruxt', supervisor = null, members, sourceTeamId = null, legacyId = null } = {}) {
+  // a team installed again from the same catalog/file replaces the earlier copy instead of piling up
+  const source = sourceTeamId ? clip(sourceTeamId, 120) : null;
+  if (source) {
+    const existing = db.prepare('SELECT id FROM teams WHERE source_team_id = ?').get(source);
+    if (existing) return updateTeam(existing.id, { name, description, leader, supervisor, members });
+  }
   const cleanName = clip(name, 80).trim();
   if (!cleanName) throw new MissionError('Team name is required');
   if (!SLUG_RE.test(leader) || !agentRow(leader)) throw new MissionError(`Leader is not installed: ${leader}`);
@@ -89,11 +95,34 @@ export function createTeam({ name, description = '', leader = 'ruxt', supervisor
   const list = cleanMembers(members, leader);
   const id = randomUUID();
   db.transaction(() => {
-    db.prepare('INSERT INTO teams (id, name, description, leader_slug, supervisor_slug) VALUES (?, ?, ?, ?, ?)')
-      .run(id, cleanName, clip(description, 500), leader, supervisor || null);
+    db.prepare('INSERT INTO teams (id, name, description, leader_slug, supervisor_slug, source_team_id, legacy_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, cleanName, clip(description, 500), leader, supervisor || null, source, legacyId ? clip(legacyId, 120) : null);
     writeMembers(id, list);
   })();
   return getTeam(id);
+}
+
+/**
+ * Teams that used to live only in the browser (localStorage) move to the server once.
+ * Agents that are not installed are dropped; a team left with nobody is skipped and reported.
+ */
+export function importLegacyTeams(list) {
+  const imported = [], skipped = [];
+  for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) {
+    const legacyId = clip(t?.id, 120);
+    const title = clip(t?.title, 80).trim();
+    try {
+      if (!legacyId || !title) throw new MissionError('missing id or title');
+      if (db.prepare('SELECT 1 FROM teams WHERE legacy_id = ?').get(legacyId)) { skipped.push({ id: legacyId, title, reason: 'already imported' }); continue; }
+      const slugs = [...new Set((Array.isArray(t.agentSlugs) ? t.agentSlugs : []).map(String))].filter((s) => s !== 'ruxt' && SLUG_RE.test(s) && agentRow(s));
+      if (!slugs.length) throw new MissionError('none of its specialists are installed');
+      const team = createTeam({ name: title, description: t.description || '', members: slugs, legacyId, sourceTeamId: t.sourceTeamId || null });
+      imported.push({ id: legacyId, teamId: team.id, title });
+    } catch (err) {
+      skipped.push({ id: legacyId, title, reason: err.message });
+    }
+  }
+  return { imported, skipped };
 }
 
 export function updateTeam(id, patch = {}) {
@@ -452,4 +481,4 @@ export function deleteMission(missionId) {
   return true;
 }
 
-export default { createTeam, updateTeam, deleteTeam, getTeam, listTeams, createMission, answerQuestions, resolvePlanApproval, cancelMission, deleteMission, getMission, listMissions };
+export default { importLegacyTeams, createTeam, updateTeam, deleteTeam, getTeam, listTeams, createMission, answerQuestions, resolvePlanApproval, cancelMission, deleteMission, getMission, listMissions };

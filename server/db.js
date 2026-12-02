@@ -130,6 +130,84 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(boardroom_id) REFERENCES boardroom_sessions(id) ON DELETE CASCADE
   );
+
+  -- Team Action Flow: a team has a leader; the user gives the leader a mission; the leader plans it,
+  -- the user approves at gates, the members do the steps.
+  CREATE TABLE IF NOT EXISTS teams (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    leader_slug TEXT NOT NULL DEFAULT 'ruxt',
+    supervisor_slug TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS team_members (
+    team_id TEXT NOT NULL,
+    agent_slug TEXT NOT NULL,
+    role TEXT DEFAULT '',
+    position INTEGER DEFAULT 0,
+    PRIMARY KEY (team_id, agent_slug),
+    FOREIGN KEY(team_id) REFERENCES teams(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS missions (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'planning',
+    summary TEXT DEFAULT '',
+    plan TEXT,
+    questions TEXT,
+    answers TEXT,
+    revision INTEGER DEFAULT 0,
+    error TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(team_id) REFERENCES teams(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS mission_steps (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    assignee_slug TEXT NOT NULL,
+    depends_on TEXT DEFAULT '[]',
+    acceptance TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    output TEXT,
+    attempts INTEGER DEFAULT 0,
+    FOREIGN KEY(mission_id) REFERENCES missions(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS mission_approvals (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL,
+    gate TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    revision INTEGER DEFAULT 0,
+    payload TEXT,
+    feedback TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME,
+    FOREIGN KEY(mission_id) REFERENCES missions(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS mission_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    actor TEXT,
+    message TEXT,
+    data TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(mission_id) REFERENCES missions(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_mission_events_mission ON mission_events(mission_id, id);
+  CREATE INDEX IF NOT EXISTS idx_mission_steps_mission ON mission_steps(mission_id, idx);
 `);
 
 // Add metadata column to chat_messages if missing
@@ -157,6 +235,18 @@ try {
 try {
   db.prepare('ALTER TABLE tasks ADD COLUMN deliverable_output TEXT').run();
 } catch (_) {}
+
+// Mission execution columns (Team Action Flow part 2)
+for (const col of [
+  'requires_approval INTEGER DEFAULT 0', 'approval_reason TEXT', 'artifact_path TEXT',
+  'error TEXT', 'started_at DATETIME', 'finished_at DATETIME',
+  'review_score INTEGER', 'review_verdict TEXT', 'review_critique TEXT', 'review_count INTEGER DEFAULT 0', 'directive TEXT'
+]) {
+  try { db.prepare(`ALTER TABLE mission_steps ADD COLUMN ${col}`).run(); } catch (_) {}
+}
+
+try { db.prepare('ALTER TABLE missions ADD COLUMN report_path TEXT').run(); } catch (_) {}
+try { db.prepare('ALTER TABLE missions ADD COLUMN milestone_round INTEGER DEFAULT 0').run(); } catch (_) {}
 
 // Clean up any empty chat sessions without messages on startup
 try {

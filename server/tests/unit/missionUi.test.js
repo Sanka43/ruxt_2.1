@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel
+} from '../../../src/lib/missionUi.js';
+
+test('every server status has a friendly label; unknown ones do not crash', () => {
+  for (const s of ['planning', 'clarifying', 'awaiting_plan_approval', 'approved', 'running', 'awaiting_action_approval', 'awaiting_milestone', 'paused', 'done', 'needs_attention', 'plan_failed', 'rejected', 'cancelled']) {
+    assert.ok(statusInfo(s).label && !statusInfo(s).label.includes('_'), s);
+  }
+  assert.equal(statusInfo('weird').label, 'weird');
+  assert.equal(stepInfo('awaiting_approval').tone, 'you');
+  assert.equal(stepInfo(undefined).label, '');
+});
+
+test('live and terminal states', () => {
+  assert.ok(isLive('running') && isLive('planning') && !isLive('paused'));
+  assert.ok(isTerminal('done') && isTerminal('needs_attention') && !isTerminal('awaiting_milestone'));
+});
+
+test('controls match what the server accepts', () => {
+  assert.deepEqual(controlsFor({ status: 'approved' }), { canStart: true, canPause: false, canResume: false, canCancel: true, canDelete: false });
+  assert.equal(controlsFor({ status: 'running' }).canPause, true);
+  assert.equal(controlsFor({ status: 'awaiting_action_approval' }).canPause, true);
+  assert.equal(controlsFor({ status: 'paused' }).canResume, true);
+  assert.equal(controlsFor({ status: 'done' }).canDelete, true);
+  assert.equal(controlsFor({ status: 'done' }).canCancel, false);
+  assert.equal(controlsFor(null).canCancel, false);
+});
+
+test('steps are numbered the way people count', () => {
+  assert.equal(dependsLabel({ depends_on: [] }), 'can start now');
+  assert.equal(dependsLabel({ depends_on: [0, 2] }), 'after 1, 3');
+  assert.equal(dependsLabel({ dependsOn: [1] }), 'after 2');
+  assert.deepEqual(progressOf([{ status: 'done' }, { status: 'running' }, { status: 'done' }, { status: 'pending' }]), { done: 2, total: 4, percent: 50 });
+  assert.deepEqual(progressOf([]), { done: 0, total: 0, percent: 0 });
+});
+
+test('attention points at what the user must handle', () => {
+  assert.deepEqual(attentionOf({ status: 'clarifying', questions: ['a', 'b'] }), { kind: 'questions', count: 2 });
+  assert.deepEqual(attentionOf({ status: 'running', pendingApprovals: [{ gate: 'action' }, { gate: 'review' }] }), { kind: 'action', count: 2 });
+  assert.deepEqual(attentionOf({ status: 'awaiting_milestone', pendingApproval: { gate: 'milestone' } }), { kind: 'milestone', count: 1 });
+  assert.equal(attentionOf({ status: 'running', pendingApprovals: [] }), null);
+  assert.equal(attentionOf(null), null);
+});
+
+test('gate buttons use the exact decisions the server accepts', () => {
+  const d = (g) => GATE_OPTIONS[g].map((o) => o.decision);
+  assert.deepEqual(d('plan'), ['approve', 'revise', 'reject']);
+  assert.deepEqual(d('action'), ['approve', 'reject']);
+  assert.deepEqual(d('review'), ['accept', 'retry', 'skip']);
+  assert.deepEqual(d('milestone'), ['approve', 'revise', 'reject']);
+  for (const g of ['plan', 'milestone']) assert.ok(GATE_OPTIONS[g].find((o) => o.decision === 'revise').needsNote);
+});
+
+test('the report holds the goal, every step and its review', () => {
+  const md = buildReportMarkdown({
+    goal: 'Ship a page', summary: 'Plan summary',
+    steps: [
+      { idx: 0, title: 'Research', assignee_slug: 'amara', status: 'done', review_score: 88, review_critique: 'Good', output: 'FACTS', artifact_path: 'C:/x/01.md' },
+      { idx: 1, title: 'Build', assignee_slug: 'julian', status: 'failed', error: 'boom' }
+    ]
+  });
+  assert.match(md, /^# Ship a page/);
+  assert.match(md, /1 of 2 steps finished/);
+  assert.match(md, /## 1\. Research \(amara\) - Done - review 88\/100/);
+  assert.match(md, /FACTS/);
+  assert.match(md, /_boom_/);
+  assert.equal(buildReportMarkdown(null), '');
+});
+
+test('time labels tolerate sqlite and ISO timestamps and garbage', () => {
+  assert.ok(timeLabel('2026-12-02 10:11:12').length > 0);
+  assert.ok(timeLabel('2026-12-02T10:11:12.000Z').length > 0);
+  assert.equal(timeLabel('nope'), '');
+  assert.equal(timeLabel(null), '');
+});

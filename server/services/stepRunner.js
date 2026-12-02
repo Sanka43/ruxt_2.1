@@ -81,7 +81,7 @@ export function buildStepBrief({ task, prior = [] }) {
 }
 
 // aiProvider and secretStore pull in the database; load them only when a step really runs
-async function resolveSettings(given) {
+export async function resolveSettings(given) {
   const merged = { ...DEFAULT_SETTINGS };
   if (!given || !given.active_provider) { try { const { loadSettingRows } = await import('./secretStore.js'); for (const r of loadSettingRows()) merged[r.key] = r.value; } catch (_) {} }
   return { ...merged, ...(given || {}) };
@@ -122,7 +122,7 @@ export async function runRealStep({ task, agent, prior = [], settings = {}, gene
   }
 
   const sources = collectSources(events);
-  const nn = String((prior.length || 0) + 1).padStart(2, '0');
+  const nn = safeName(task.file_tag) !== 'x' && task.file_tag ? safeName(task.file_tag) : String((prior.length || 0) + 1).padStart(2, '0');
   let artifactPath = null;
   try {
     const dir = missionDir(task.boardroom_id);

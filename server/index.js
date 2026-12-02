@@ -16,6 +16,8 @@ import gscRoutes from './routes/gsc.js';
 import toolApprovalRoutes from './routes/toolApprovals.js';
 import blenderLiveRoutes from './routes/blenderLive.js';
 import browserLiveRoutes from './routes/browserLive.js';
+import missionRoutes from './routes/missions.js';
+import { recoverMissions } from './services/missionRunner.js';
 import { startGscScheduler } from './services/gscScheduler.js';
 import { requestGuard, buildAllowedOriginCheck, rateLimit } from './services/requestGuard.js';
 import { migrateSecretsToEncrypted } from './services/secretStore.js';
@@ -56,6 +58,8 @@ app.use('/api/gsc', gscRoutes);
 app.use('/api/tool-approvals', toolApprovalRoutes);
 app.use('/api/blender-live', blenderLiveRoutes);
 app.use('/api/browser-live', browserLiveRoutes);
+app.use('/api/teams-flow', missionRoutes);
+try { recoverMissions(); } catch (err) { console.warn('[missions] recovery skipped:', err.message); }
 
 // Static assets directory resolver (handles dev, production asar, and unpacked asar)
 function resolveStaticDir(relName) {

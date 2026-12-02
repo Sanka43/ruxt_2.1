@@ -9,6 +9,7 @@ import BrowserLivePanel from './components/BrowserLivePanel.jsx';
 import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
+import MissionControlView from './components/MissionControlView.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import { 
   Bot, 
@@ -4418,6 +4419,10 @@ export default function App() {
                   </div>
                 </div>
               )}
+            </div>
+          ) : activeTab === 'missions' ? (
+            <div className="h-full flex flex-col p-4 overflow-hidden">
+              <MissionControlView agents={agents} />
             </div>
           ) : activeTab === 'tasks' ? (
             /* Modern Interactive Kanban Pipeline View */

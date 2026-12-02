@@ -12,6 +12,7 @@ import {
   Trash2,
   Settings,
   Video,
+  Rocket,
 } from 'lucide-react';
 
 // Friendly left navigation. Same destinations as before, plain-language labels.
@@ -127,6 +128,7 @@ export default function Sidebar({
           </button>
           <NavItem collapsed icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} />
           <NavItem collapsed icon={Users} label="My teams" active={is('teams')} onClick={() => onGoto('teams')} badge={customTeams.length || null} />
+          <NavItem collapsed icon={Rocket} label="Missions" active={is('missions')} onClick={() => onGoto('missions')} />
           <NavItem collapsed icon={FolderOpen} label="Projects" active={is('tasks')} onClick={() => onGoto('tasks')} badge={pendingTasks || null} />
           <NavItem collapsed icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} />
           <NavItem collapsed icon={Video} label="Team meeting" active={isBoardRoomOpen} onClick={onToggleBoardRoom} />
@@ -163,6 +165,7 @@ export default function Sidebar({
           <nav className="flex flex-col gap-1" aria-label="Main">
             <NavItem icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} badge={specialistCount} />
             <NavItem icon={Users} label="My teams" active={is('teams')} onClick={() => onGoto('teams')} badge={customTeams.length} />
+            <NavItem icon={Rocket} label="Missions" active={is('missions')} onClick={() => onGoto('missions')} title="Give a task to a team leader and approve the work" />
             <NavItem icon={FolderOpen} label="My projects" active={is('tasks')} onClick={() => onGoto('tasks')} badge={pendingTasks} title="Everything your team is working on" />
             <NavItem icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} badge={marketplaceCount} />
             <NavItem

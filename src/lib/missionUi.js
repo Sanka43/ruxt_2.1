@@ -1,0 +1,105 @@
+// Pure helpers for the Mission Control screen (no React, so they can be unit-tested).
+
+/** Plain-language status, with a tone the UI turns into a colour. */
+const STATUS = {
+  planning:                { label: 'Leader is planning', tone: 'busy' },
+  clarifying:              { label: 'Leader has questions', tone: 'you' },
+  awaiting_plan_approval:  { label: 'Plan needs your OK', tone: 'you' },
+  approved:                { label: 'Ready to start', tone: 'ok' },
+  running:                 { label: 'Team is working', tone: 'busy' },
+  awaiting_action_approval:{ label: 'Waiting for your decision', tone: 'you' },
+  awaiting_milestone:      { label: 'Finished: review the work', tone: 'you' },
+  paused:                  { label: 'Paused', tone: 'idle' },
+  done:                    { label: 'Done', tone: 'ok' },
+  needs_attention:         { label: 'Needs attention', tone: 'bad' },
+  plan_failed:             { label: 'Could not plan', tone: 'bad' },
+  rejected:                { label: 'Rejected', tone: 'idle' },
+  cancelled:               { label: 'Cancelled', tone: 'idle' }
+};
+export const statusInfo = (status) => STATUS[status] || { label: String(status || 'unknown'), tone: 'idle' };
+
+const STEP = {
+  pending:           { label: 'Waiting', tone: 'idle' },
+  ready:             { label: 'Ready', tone: 'idle' },
+  running:           { label: 'Working', tone: 'busy' },
+  awaiting_approval: { label: 'Needs your OK', tone: 'you' },
+  done:              { label: 'Done', tone: 'ok' },
+  failed:            { label: 'Failed', tone: 'bad' },
+  rejected:          { label: 'Rejected', tone: 'bad' },
+  skipped:           { label: 'Skipped', tone: 'idle' },
+  cancelled:         { label: 'Cancelled', tone: 'idle' }
+};
+export const stepInfo = (status) => STEP[status] || { label: String(status || ''), tone: 'idle' };
+
+/** Statuses that change by themselves, so the screen keeps asking the server. */
+const LIVE = new Set(['planning', 'running']);
+export const isLive = (status) => LIVE.has(status);
+/** Finished for good: nothing more to do except read it. */
+export const isTerminal = (status) => ['done', 'rejected', 'cancelled', 'plan_failed', 'needs_attention'].includes(status);
+
+/** Which controls make sense for this mission right now. */
+export function controlsFor(mission) {
+  const s = mission?.status;
+  return {
+    canStart: s === 'approved',
+    canPause: s === 'running' || s === 'awaiting_action_approval',
+    canResume: s === 'paused',
+    canCancel: !!s && !['done', 'cancelled', 'rejected', 'needs_attention', 'plan_failed'].includes(s),
+    canDelete: ['done', 'rejected', 'cancelled', 'plan_failed', 'needs_attention'].includes(s)
+  };
+}
+
+/** "after 1, 2" for a step, using 1-based numbers like people count. */
+export function dependsLabel(step) {
+  const deps = Array.isArray(step?.depends_on) ? step.depends_on : Array.isArray(step?.dependsOn) ? step.dependsOn : [];
+  return deps.length ? `after ${deps.map((d) => d + 1).join(', ')}` : 'can start now';
+}
+
+export function progressOf(steps = []) {
+  const total = steps.length;
+  const done = steps.filter((s) => s.status === 'done').length;
+  return { done, total, percent: total ? Math.round((done / total) * 100) : 0 };
+}
+
+/** What the leader needs the user to look at first. */
+export function attentionOf(mission) {
+  if (!mission) return null;
+  const list = mission.pendingApprovals?.length ? mission.pendingApprovals : (mission.pendingApproval ? [mission.pendingApproval] : []);
+  if (mission.status === 'clarifying') return { kind: 'questions', count: mission.questions?.length || 0 };
+  if (list.length) return { kind: list[0].gate, count: list.length };
+  return null;
+}
+
+/** The decisions each gate offers, with the words shown on the buttons. */
+export const GATE_OPTIONS = {
+  plan:      [{ decision: 'approve', label: 'Approve plan', primary: true }, { decision: 'revise', label: 'Ask for changes', needsNote: true }, { decision: 'reject', label: 'Reject' }],
+  action:    [{ decision: 'approve', label: 'Allow it', primary: true }, { decision: 'reject', label: 'Do not do this' }],
+  review:    [{ decision: 'accept', label: 'Accept as it is', primary: true }, { decision: 'retry', label: 'Try again', needsNote: false }, { decision: 'skip', label: 'Skip this step' }],
+  milestone: [{ decision: 'approve', label: 'Approve the work', primary: true }, { decision: 'revise', label: 'Send back for changes', needsNote: true }, { decision: 'reject', label: 'Reject' }]
+};
+
+/** The finished work as one Markdown file the user can save. */
+export function buildReportMarkdown(mission) {
+  if (!mission) return '';
+  const steps = mission.steps || [];
+  const { done, total } = progressOf(steps);
+  const lines = [`# ${mission.goal}`, ''];
+  if (mission.summary) lines.push(mission.summary, '');
+  lines.push(`**Result:** ${done} of ${total} steps finished`, '');
+  for (const s of steps) {
+    lines.push(`## ${s.idx + 1}. ${s.title} (${s.assignee_slug}) - ${stepInfo(s.status).label}${s.review_score != null ? ` - review ${s.review_score}/100` : ''}`);
+    if (s.error) lines.push(`_${s.error}_`);
+    if (s.review_critique) lines.push(`Review: ${s.review_critique}`);
+    if (s.output) lines.push('', s.output);
+    if (s.artifact_path) lines.push('', `File: ${s.artifact_path}`);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+/** Short timestamp for the activity list. */
+export function timeLabel(value) {
+  if (!value) return '';
+  const d = new Date(String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}

@@ -74,7 +74,10 @@ function BoardTab({ teamId, onOpenMission }) {
                   <div className="text-[11px] text-[var(--rx-muted)] mt-0.5 line-clamp-1">{s.mission_goal}</div>
                   <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] text-[var(--rx-muted)]">{s.assignee_slug}</span>
-                    {c.key === 'done' ? <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${TONE[info.tone]}`}>{info.label}</span> : null}
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${TONE[info.tone]}`}>
+                      {s.status === 'running' ? <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" aria-hidden="true" /> : null}
+                      {info.label}
+                    </span>
                   </div>
                 </button>
               );

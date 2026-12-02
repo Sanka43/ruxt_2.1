@@ -91,6 +91,7 @@ export function buildStepBrief({ task, prior = [] }) {
       '<<<END FILE>>>',
       'Rules: put a website in site/ with site/index.html as the entry page (plain HTML, CSS and classic JavaScript linked with relative paths, opened by double-clicking: no build step and no ES module imports unless the step says otherwise); put documents in docs/. To change an existing file, write the WHOLE new file with the same path. Text and web files only.',
       'Use the files and handoffs above as your inputs. If something you truly need is missing, say exactly what.',
+      'If your step is to review or test: you cannot run anything here, so do it by reading the files above and tracing the logic by hand. Report what you checked, the problems you found (with file and line or function), and state plainly that nothing was executed. That is a complete result: write STATUS: DONE. Write BLOCKED only if a file you need is really not shown above.',
       'End your answer with ONE final line: `STATUS: DONE` when you delivered what the step asks, or `STATUS: BLOCKED - <the exact reason>` when you could not. Never write DONE for work you did not deliver.'
     ].join('\n'));
   } else {

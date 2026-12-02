@@ -72,7 +72,7 @@ test('listing, entry page and snapshot', () => {
   f.writeFiles(id, [
     { path: 'docs/PRD.md', content: '# PRD' },
     { path: 'site/index.html', content: '<h1>Home</h1>' },
-    { path: 'site/big.js', content: 'a'.repeat(7000) }
+    { path: 'site/big.js', content: 'a'.repeat(45000) }
   ]);
   const files = f.listWorkspace(id);
   assert.deepEqual(files.map((x) => x.path), ['docs/PRD.md', 'site/big.js', 'site/index.html']);
@@ -82,6 +82,9 @@ test('listing, entry page and snapshot', () => {
   const snap = f.workspaceSnapshot(id);
   assert.equal(snap.find((x) => x.path === 'docs/PRD.md').content, '# PRD');
   assert.equal(snap.find((x) => x.path === 'site/big.js').content, null); // too large to inline
+  // a normal page-sized script (about 9 KB) must be shown in full, or reviewers and testers cannot read it
+  f.writeFiles(id, [{ path: 'site/app.js', content: 'b'.repeat(9000) }]);
+  assert.equal(f.workspaceSnapshot(id).find((x) => x.path === 'site/app.js').content.length, 9000);
   assert.deepEqual(f.listWorkspace('nothing-here'), []);
 });
 

@@ -126,7 +126,7 @@ export function siteEntry(files) {
 }
 
 /** Files already in the workspace, with the content of the small ones, for the next teammate's brief. */
-export function workspaceSnapshot(missionId, { fileLimit = 6000, totalLimit = 16000 } = {}) {
+export function workspaceSnapshot(missionId, { fileLimit = 40000, totalLimit = 120000 } = {}) {
   const root = workspaceDir(missionId);
   let budget = totalLimit;
   return listWorkspace(missionId).map((f) => {

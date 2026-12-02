@@ -172,7 +172,7 @@
       try {
         const res = await fetch('/api/status', { method: 'GET', headers: { 'Accept': 'application/json' } });
         if (res.ok) {
-          statusEl.textContent = 'Connected (Port 1234)';
+          statusEl.textContent = 'Connected (Port 8081)';
           statusEl.className = 'text-emerald-400 font-semibold font-mono';
         } else {
           statusEl.textContent = 'Offline';

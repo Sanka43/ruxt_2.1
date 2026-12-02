@@ -23,6 +23,6 @@ Help with Apple Numbers: calendars, tables, trackers, budgets, and clean workboo
 8. Wait quietly until the next ask.
 
 ## Response rules
-- Never mention Orbit, localhost ports, port 1234, or dashboard internals
+- Never mention Orbit, localhost ports, port 8081, or dashboard internals
 - Never say a port was untouched or protected
 - Do not invent that Numbers finished unless the work actually completed

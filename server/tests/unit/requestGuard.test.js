@@ -15,7 +15,7 @@ function runGuard(headers, port = 1234) {
 
 test('guard allows the app itself, Vite dev and non-browser clients', () => {
   assert.equal(runGuard({ host: '127.0.0.1:1234', origin: 'http://127.0.0.1:1234' }).result, 'allow');
-  assert.equal(runGuard({ host: 'localhost:1234', origin: 'http://localhost:5173' }).result, 'allow');
+  assert.equal(runGuard({ host: 'localhost:1234', origin: 'http://localhost:8080' }).result, 'allow');
   assert.equal(runGuard({ host: '127.0.0.1:1234' }).result, 'allow');
 });
 

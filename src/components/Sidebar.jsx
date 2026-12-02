@@ -12,6 +12,7 @@ import {
   Settings,
   Video,
   Rocket,
+  Bot,
 } from 'lucide-react';
 
 // Friendly left navigation. Same destinations as before, plain-language labels.
@@ -93,6 +94,7 @@ export default function Sidebar({
   needsYou = 0,
   specialistCount = 0,
   marketplaceCount = 0,
+  freeAgentCount = 0,
   customTeams = [],
   expandedTeams = {},
   onToggleTeam,
@@ -127,6 +129,7 @@ export default function Sidebar({
           </button>
           <NavItem collapsed icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} />
           <NavItem collapsed icon={Users} label="My teams" active={is('teams') || is('tasks')} onClick={() => onGoto('teams')} badge={needsYou || customTeams.length || null} />
+          <NavItem collapsed icon={Bot} label="Agents" active={is('freeagents')} onClick={() => onGoto('freeagents')} badge={freeAgentCount || null} />
           <NavItem collapsed icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} />
           <NavItem collapsed icon={Video} label="Team meeting" active={isBoardRoomOpen} onClick={onToggleBoardRoom} />
           <button
@@ -162,6 +165,7 @@ export default function Sidebar({
           <nav className="flex flex-col gap-1" aria-label="Main">
             <NavItem icon={Home} label="Home" active={is('agents')} onClick={() => onGoto('agents')} badge={specialistCount} />
             <NavItem icon={Users} label="My teams" active={is('teams') || is('tasks')} onClick={() => onGoto('teams')} badge={needsYou || customTeams.length} title={needsYou ? `${needsYou} waiting for you` : 'Your teams, their tasks, board and files'} />
+            <NavItem icon={Bot} label="Agents" active={is('freeagents')} onClick={() => onGoto('freeagents')} badge={freeAgentCount} title="Specialists that are not in any team" />
             <NavItem icon={Search} label="Find a specialist" active={is('marketplace')} onClick={() => onGoto('marketplace')} badge={marketplaceCount} />
             <NavItem
               icon={Video}

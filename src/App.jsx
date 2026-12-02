@@ -9,6 +9,7 @@ import BrowserLivePanel from './components/BrowserLivePanel.jsx';
 import TeamInstallPanel, { TeamImportPicker } from './components/TeamInstallPanel.jsx';
 import AgentStudioModal from './components/AgentStudioModal.jsx';
 import HomeView from './components/HomeView.jsx';
+import FreeAgentsView from './components/FreeAgentsView.jsx';
 import TeamsHub from './components/TeamsHub.jsx';
 import { syncTeams, teamsApi } from './lib/teamsApi.js';
 import { teamActivityLabel } from './lib/missionUi.js';
@@ -827,6 +828,13 @@ export default function App() {
       avatar: getAgentAvatar(ag.slug, ag.avatar)
     }));
   }, [agents]);
+
+  // Specialists that belong to no team
+  const freeAgents = useMemo(() => {
+    const inTeam = new Set();
+    (customTeams || []).forEach((t) => (t.agentSlugs || []).forEach((s) => inTeam.add(s)));
+    return specialistAgents.filter((a) => !inTeam.has(a.slug));
+  }, [specialistAgents, customTeams]);
 
   const toggleAgentInTeam = (slug) => {
     setNewTeamSelectedAgents(prev => 
@@ -2517,6 +2525,7 @@ export default function App() {
         needsYou={teamAttention?.total || 0}
         specialistCount={allSidebarAgents.length}
         marketplaceCount={marketplaceAgents.length}
+        freeAgentCount={freeAgents.length}
         customTeams={customTeams}
         expandedTeams={expandedTeams}
         onToggleTeam={toggleExpandTeam}
@@ -3045,6 +3054,16 @@ export default function App() {
             </div>
           </div>
         </div>
+          ) : activeTab === 'freeagents' ? (
+            <FreeAgentsView
+              agents={freeAgents}
+              totalCount={specialistAgents.length}
+              onOpenChat={(agent) => handleOpenAgentChat(agent.slug, `Chat with ${agent.name}`)}
+              onOpenProfile={(agent) => setSelectedAgentUi(agent)}
+              onCreateAgent={() => { setAgentToEdit(null); setIsAgentStudioOpen(true); }}
+              onImport={() => ruxtFileInputRef.current?.click()}
+              importing={isImportingPackage}
+            />
           ) : activeTab === 'agents' ? (
             <HomeView
               agents={filteredFleetAgents}

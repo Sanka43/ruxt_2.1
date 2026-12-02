@@ -8,6 +8,7 @@ import { missionAgents, agentChatHistory, chatWithAgent } from '../services/miss
 import { startMission, pauseMission, resumeMission, resolveApproval, retryFailedSteps } from '../services/missionRunner.js';
 import { resolveWorkspaceFile } from '../services/missionFiles.js';
 import { teamBoard, teamFiles, attention } from '../services/teamHub.js';
+import { getChat, postMessage, resetDraft, newChat, listChats } from '../services/teamChat.js';
 import { llmStats } from '../services/llmStats.js';
 
 // Team Action Flow API: teams, and missions the user gives to a team leader.
@@ -32,6 +33,12 @@ router.get('/teams/:id', wrap((req) => {
   if (!team) throw new MissionError('Team not found', 404);
   return { team };
 }));
+// The chat with the team leader: shape the project idea, then start (the plan approval gate comes after)
+router.get('/teams/:id/chat', wrap((req) => getChat(req.params.id, req.query?.chat || null)));
+router.post('/teams/:id/chat', wrap((req) => postMessage(req.params.id, { message: req.body?.message, action: req.body?.action, chatId: req.body?.chatId || null, missionId: req.body?.missionId || null, attachments: req.body?.attachments })));
+router.post('/teams/:id/chat/reset', wrap((req) => resetDraft(req.params.id, req.body?.chatId || null)));
+router.get('/teams/:id/chats', wrap((req) => listChats(req.params.id)));
+router.post('/teams/:id/chats', wrap((req) => newChat(req.params.id)));
 router.get('/attention', wrap(() => attention()));
 router.get('/llm-stats', wrap(() => llmStats()));
 router.get('/teams/:id/board', wrap((req) => teamBoard(req.params.id)));

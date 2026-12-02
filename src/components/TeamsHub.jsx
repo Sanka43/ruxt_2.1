@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Rocket, LayoutGrid, FolderOpen, Users, ExternalLink, AlertTriangle, RefreshCw, FileText } from 'lucide-react';
-import MissionControlView from './MissionControlView.jsx';
+import { ArrowLeft, LayoutGrid, FolderOpen, Users, ExternalLink, AlertTriangle, RefreshCw, FileText, MessageCircle } from 'lucide-react';
+import { LlmStatsCard } from './MissionControlView.jsx';
+import TeamChat from './TeamChat.jsx';
 import { BOARD_COLUMNS, groupBoard, stepInfo, statusInfo, workspaceUrl } from '../lib/missionUi.js';
 
 // One team's page: its missions, board, files and members, all in one place.
@@ -24,7 +25,7 @@ const TONE = {
 };
 
 export const TABS = [
-  { key: 'missions', label: 'Missions', icon: Rocket },
+  { key: 'chat', label: 'Chat', icon: MessageCircle },
   { key: 'board', label: 'Board', icon: LayoutGrid },
   { key: 'files', label: 'Files', icon: FolderOpen },
   { key: 'members', label: 'Members', icon: Users }
@@ -125,7 +126,17 @@ function FilesTab({ teamId, onOpenMission }) {
   );
 }
 
-function MembersTab({ team, agents, getAgentAvatar }) {
+function MembersTab({ team, agents, getAgentAvatar, onTeamsChanged }) {
+  const [reviewerError, setReviewerError] = useState('');
+  const setReviewer = async (slug) => {
+    setReviewerError('');
+    try {
+      const res = await fetch(`${BASE}/teams/${encodeURIComponent(team.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ supervisor: slug || null }) });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) throw new Error(json?.error || `Request failed (${res.status})`);
+      onTeamsChanged?.();
+    } catch (e) { setReviewerError(e.message); }
+  };
   const slugs = (team.agentSlugs || []).filter((s) => s !== 'ruxt');
   const find = (slug) => agents.find((a) => a.slug === slug) || { slug, name: slug, role: 'Specialist' };
   const reviewer = team.supervisor ? find(team.supervisor) : null;
@@ -147,18 +158,25 @@ function MembersTab({ team, agents, getAgentAvatar }) {
           );
         })}
       </ul>
-      <div className="text-sm"><span className="font-semibold">Quality reviewer: </span>{reviewer ? reviewer.name : 'none (steps are not checked). Pick one in the Missions tab.'}</div>
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-semibold">Quality reviewer (checks every step)</span>
+        <select className="rounded-xl border border-[var(--rx-line)] bg-[var(--rx-bg)] text-[var(--rx-ink)] px-3 py-2 text-sm" aria-label="Quality reviewer" value={team.supervisor || ''} onChange={(e) => setReviewer(e.target.value)}>
+          <option value="">None: steps are not checked</option>
+          {agents.filter((a) => a.slug && a.slug !== 'ruxt' && a.slug !== 'packages').map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+        </select>
+      </label>
+      <Problem>{reviewerError}</Problem>
+      <LlmStatsCard refreshKey={team.id} />
     </div>
   );
 }
 
-export default function TeamsHub({ team, agents = [], initialTab = 'missions', initialMissionId = null, teamsVersion = 0, attention = null, onBack, onTeamsChanged, onDelete, getAgentAvatar }) {
-  const [tab, setTab] = useState(TABS.some((t) => t.key === initialTab) ? initialTab : 'missions');
-  const [missionId, setMissionId] = useState(initialMissionId);
-  const [mountKey, setMountKey] = useState(0);
+export default function TeamsHub({ team, agents = [], initialTab = 'chat', initialMissionId = null, teamsVersion = 0, attention = null, onBack, onTeamsChanged, onDelete, getAgentAvatar }) {
+  const [tab, setTab] = useState(TABS.some((t) => t.key === initialTab) ? initialTab : 'chat');
+  const [focus, setFocus] = useState(initialMissionId ? { id: initialMissionId, n: 0 } : null); // a project to show in the chat
   const need = attention?.perTeam?.[team.id] || 0;
 
-  const openMission = (id) => { setMissionId(id); setMountKey((k) => k + 1); setTab('missions'); };
+  const openMission = (id) => { setFocus((f) => ({ id, n: (f?.n || 0) + 1 })); setTab('chat'); };
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-3" style={{ color: 'var(--rx-ink)' }}>
@@ -173,7 +191,8 @@ export default function TeamsHub({ team, agents = [], initialTab = 'missions', i
         {onDelete ? <button type="button" onClick={onDelete} className="px-3 min-h-[38px] rounded-xl text-sm font-semibold text-red-600 hover:bg-red-500/10 cursor-pointer">Remove team</button> : null}
       </header>
 
-      <nav className="flex gap-1 border-b border-[var(--rx-line)]" role="tablist" aria-label="Team sections">
+      <div className="flex items-center gap-1 border-b border-[var(--rx-line)]">
+      <nav className="flex gap-1 flex-1 min-w-0" role="tablist" aria-label="Team sections">
         {TABS.map((t) => {
           const Icon = t.icon;
           const on = tab === t.key;
@@ -181,18 +200,19 @@ export default function TeamsHub({ team, agents = [], initialTab = 'missions', i
             <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
               className={`inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-sm font-semibold border-b-2 -mb-px cursor-pointer transition ${on ? 'border-[var(--rx-green)] text-[var(--rx-ink)]' : 'border-transparent text-[var(--rx-muted)] hover:text-[var(--rx-ink)]'}`}>
               <Icon className="w-4 h-4" /> {t.label}
-              {t.key === 'missions' && need ? <span className="ml-1 px-1.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">{need}</span> : null}
+              {t.key === 'chat' && need ? <span className="ml-1 px-1.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">{need}</span> : null}
             </button>
           );
         })}
       </nav>
+      </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {tab === 'missions' ? (
-          <MissionControlView key={`${team.id}-${mountKey}`} agents={agents} fixedTeamId={team.id} initialMissionId={missionId} teamsVersion={teamsVersion} onTeamsChanged={onTeamsChanged} />
+      <div className={`flex-1 min-h-0 ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+        {tab === 'chat' ? (
+          <TeamChat team={team} getAgentAvatar={getAgentAvatar} focusMission={focus} />
         ) : tab === 'board' ? <BoardTab teamId={team.id} onOpenMission={openMission} />
           : tab === 'files' ? <FilesTab teamId={team.id} onOpenMission={openMission} />
-            : <MembersTab team={team} agents={agents} getAgentAvatar={getAgentAvatar} />}
+            : <MembersTab team={team} agents={agents} getAgentAvatar={getAgentAvatar} onTeamsChanged={onTeamsChanged} />}
       </div>
     </div>
   );

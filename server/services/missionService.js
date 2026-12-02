@@ -157,6 +157,9 @@ export function deleteTeam(id) {
   if (busy) throw new MissionError('This team has missions in progress. Cancel them first.', 409);
   db.transaction(() => {
     for (const m of db.prepare('SELECT id FROM missions WHERE team_id = ?').all(id)) deleteMissionRows(m.id);
+    db.prepare('DELETE FROM team_messages WHERE team_id = ?').run(id);
+    db.prepare('DELETE FROM project_drafts WHERE team_id = ?').run(id);
+    db.prepare('DELETE FROM team_chats WHERE team_id = ?').run(id);
     db.prepare('DELETE FROM team_members WHERE team_id = ?').run(id);
     return db.prepare('DELETE FROM teams WHERE id = ?').run(id).changes;
   })();
@@ -268,6 +271,7 @@ function plannerPrompts(team, mission, { feedback = '', previousPlan = null, err
   ].join('\n\n');
 
   const parts = [`USER GOAL:\n${mission.goal}`];
+  if (mission.brief) parts.push(`PROJECT BRIEF (already agreed with the user in chat; plan from it and do not ask again):\n${mission.brief}`);
   if (mission.parent_mission_id) {
     const files = listWorkspace(mission.id).map((f) => `- ${f.path} (${f.bytes} bytes)`).join('\n') || '(none)';
     const earlier = db.prepare("SELECT goal, summary FROM missions WHERE workspace_id = ? OR id = ? ORDER BY created_at ASC").all(mission.workspace_id || mission.parent_mission_id, mission.workspace_id || mission.parent_mission_id)
@@ -411,15 +415,18 @@ export function listMissions({ teamId = null, status = null } = {}) {
 }
 
 /** The user's chat message to the team leader becomes a mission; the leader plans it. */
-export async function createMission({ teamId, goal, settings = {}, generate = null } = {}) {
+export async function createMission({ teamId, goal, brief = '', wait = true, settings = {}, generate = null } = {}) {
   const team = getTeam(teamId);
   if (!team) throw new MissionError('Team not found', 404);
   const text = clip(goal, 4000).trim();
   if (text.length < 3) throw new MissionError('Tell the team leader what you need (goal is empty).');
   const id = randomUUID();
-  db.prepare("INSERT INTO missions (id, team_id, goal, status) VALUES (?, ?, ?, 'planning')").run(id, teamId, text);
+  db.prepare("INSERT INTO missions (id, team_id, goal, status, brief) VALUES (?, ?, ?, 'planning', ?)").run(id, teamId, text, clip(brief, 6000).trim() || null);
   logEvent(id, 'created', 'user', text);
-  return runPlanning(id, { settings, generate });
+  const planning = runPlanning(id, { settings, generate });
+  // from the chat the plan is shown when it is ready; the screen polls the mission meanwhile
+  if (!wait) { planning.catch(() => {}); return getMission(id); }
+  return planning;
 }
 
 /**

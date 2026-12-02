@@ -94,7 +94,7 @@ function createProject({ name, prompt }, helpers) {
     '# Project agent notes',
     '',
     'Complete the task in PROMPT.md.',
-    'Prefer small, working changes. Keep localhost:1234 reserved for RuXt.',
+    'Prefer small, working changes. Keep localhost:8081 reserved for RuXt.',
     ''
   ].join('\n'));
   fs.writeFileSync(path.join(dir, '.ruxt-cursor-project.json'), JSON.stringify({

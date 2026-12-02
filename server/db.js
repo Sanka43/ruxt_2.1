@@ -251,6 +251,46 @@ for (const col of ['source_team_id TEXT', 'legacy_id TEXT']) { try { db.prepare(
 try { db.prepare('ALTER TABLE missions ADD COLUMN milestone_round INTEGER DEFAULT 0').run(); } catch (_) {}
 // Follow-up missions: an update to a finished mission shares its files (workspace_id points at the first mission)
 for (const col of ['parent_mission_id TEXT', 'workspace_id TEXT']) { try { db.prepare(`ALTER TABLE missions ADD COLUMN ${col}`).run(); } catch (_) {} }
+// The brief agreed with the user in the team chat, handed to the planner
+try { db.prepare('ALTER TABLE missions ADD COLUMN brief TEXT').run(); } catch (_) {}
+// The chat between the user and a team's leader, and the project idea being shaped in it
+db.exec(`
+  CREATE TABLE IF NOT EXISTS team_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    card TEXT,
+    options TEXT,
+    multi INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_team_messages ON team_messages(team_id, id);
+  CREATE TABLE IF NOT EXISTS project_drafts (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'talking',
+    coverage TEXT,
+    turns INTEGER DEFAULT 0,
+    mission_id TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_project_drafts ON project_drafts(team_id, created_at);
+`);
+// Several chats per team: each chat has its own messages and its own idea being shaped
+db.exec(`
+  CREATE TABLE IF NOT EXISTS team_chats (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_team_chats ON team_chats(team_id, updated_at);
+`);
+for (const t of ['team_messages', 'project_drafts']) { try { db.prepare(`ALTER TABLE ${t} ADD COLUMN chat_id TEXT`).run(); } catch (_) {} }
+// A message to / from one teammate (@mention) in the team chat
+try { db.prepare('ALTER TABLE team_messages ADD COLUMN agent_slug TEXT').run(); } catch (_) {}
 // What the user asked a teammate about a mission, and the teammate's answers
 db.exec(`
   CREATE TABLE IF NOT EXISTS mission_chats (

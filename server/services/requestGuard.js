@@ -16,7 +16,7 @@ function hostnameOf(hostHeader = '') {
 }
 
 export function buildAllowedOriginCheck(port) {
-  const ports = new Set([String(port), '5173']);
+  const ports = new Set([String(port), '8080']);
   const extra = new Set(
     (process.env.RUXT_ALLOWED_ORIGINS || '')
       .split(',')

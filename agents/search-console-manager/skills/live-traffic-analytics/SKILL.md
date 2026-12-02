@@ -21,7 +21,7 @@ To stream live hits from any live website into the RuXt Command Center, embed th
 <script>
   (function() {
     try {
-      var endpoint = 'http://localhost:1234/api/gsc/traffic/beacon';
+      var endpoint = 'http://localhost:8081/api/gsc/traffic/beacon';
       var payload = {
         site_url: window.location.origin,
         page_url: window.location.pathname + window.location.search,

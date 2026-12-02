@@ -27,7 +27,7 @@ const __dirname = path.dirname(__filename);
 const appRootDir = path.resolve(__dirname, '..');
 
 const app = express();
-const PORT = process.env.PORT || 1234;
+const PORT = process.env.PORT || 8081;
 
 // Files the team made for a mission (read-only, sandboxed). Before the guard on purpose, see routes/missions.js.
 app.get('/api/teams-flow/missions/:id/workspace/*', serveWorkspaceFile);

@@ -20,14 +20,14 @@ let mainWindow = null;
 let overlayWindow = null;
 let lastBannerData = null;
 let serverProcess = null;
-let serverPort = 1234;
+let serverPort = 8081;
 let quitting = false;
 let serverRestarts = [];
 const isDev = process.env.NODE_ENV === 'development';
 const net = require('net');
 
 // ---- Backend port selection -------------------------------------------------
-// Reuse an already-running RuXt engine on 1234, else take 1234 if it is free, else any free port.
+// Reuse an already-running RuXt engine on 8081, else take 8081 if it is free, else any free port.
 function fetchStatus(port) {
   return new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port, path: '/api/status', timeout: 600 }, (res) => {
@@ -63,10 +63,10 @@ function getFreePort() {
 }
 
 async function resolveServerPort() {
-  if (isDev) return 1234; // Vite proxy targets 1234
-  const status = await fetchStatus(1234);
-  if (status && status.app === 'ruxt') return 1234;
-  if (await isPortFree(1234)) return 1234;
+  if (isDev) return 8081; // Vite proxy targets 8081
+  const status = await fetchStatus(8081);
+  if (status && status.app === 'ruxt') return 8081;
+  if (await isPortFree(8081)) return 8081;
   return getFreePort();
 }
 
@@ -500,7 +500,7 @@ function createWindow() {
     let sameOrigin = false;
     try {
       const o = new URL(url).origin;
-      sameOrigin = o === `http://127.0.0.1:${serverPort}` || (isDev && o === 'http://localhost:5173');
+      sameOrigin = o === `http://127.0.0.1:${serverPort}` || (isDev && o === 'http://localhost:8080');
     } catch (_) {}
     if (!sameOrigin && !url.startsWith('file:')) {
       event.preventDefault();
@@ -508,13 +508,13 @@ function createWindow() {
     }
   });
 
-  const targetURL = isDev ? 'http://localhost:5173' : `http://127.0.0.1:${serverPort}`;
+  const targetURL = isDev ? 'http://localhost:8080' : `http://127.0.0.1:${serverPort}`;
 
   let hasLoaded = false;
   const loadWithRetry = (retries = 80, delay = 150) => {
     if (!mainWindow || mainWindow.isDestroyed() || hasLoaded) return;
     
-    // In production, wait until backend server actually answers on port 1234
+    // In production, wait until backend server actually answers on port 8081
     if (!isDev) {
       checkServerReady((ready) => {
         if (!mainWindow || mainWindow.isDestroyed() || hasLoaded) return;
@@ -578,7 +578,7 @@ function createWindow() {
 
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
     if (errorCode === -3) return; // Skip ERR_ABORTED when navigation is superseded
-    if (validatedURL && (validatedURL.includes(String(serverPort)) || validatedURL.includes('5173'))) {
+    if (validatedURL && (validatedURL.includes(String(serverPort)) || validatedURL.includes('8080'))) {
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed() && !hasLoaded) {
           mainWindow.loadURL(targetURL).then(() => { hasLoaded = true; }).catch(() => {});
@@ -684,7 +684,7 @@ app.whenReady().then(async () => {
   try {
     serverPort = await resolveServerPort();
   } catch (e) {
-    console.warn('[RuXt Desktop] Port selection failed, using 1234:', e.message);
+    console.warn('[RuXt Desktop] Port selection failed, using 8081:', e.message);
   }
   Menu.setApplicationMenu(null);
   // Must exist before any window loads: preload.cjs calls it synchronously

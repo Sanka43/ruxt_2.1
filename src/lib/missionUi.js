@@ -102,6 +102,41 @@ export function versionsInfo(mission) {
   return (mission?.versions || []).map((v) => ({ ...v, current: v.id === mission.id, active: !isTerminal(v.status) }));
 }
 
+// ── the team chat ──
+
+export const COVERAGE_LABELS = {
+  goal: 'Goal', deliverables: 'What to deliver', features: 'Key features', audience: 'Who it is for',
+  tech: 'Technology', style: 'Look and feel', success: 'Done when'
+};
+export const COVERAGE_ORDER = Object.keys(COVERAGE_LABELS);
+
+/** One line per area for the project idea card: a tick, a guess, or still open. */
+export function coverageRows(coverage) {
+  return COVERAGE_ORDER.map((key) => {
+    const c = coverage?.[key] || { state: 'unknown', value: '' };
+    return { key, label: COVERAGE_LABELS[key], state: c.state, value: c.value || '', mark: c.state === 'known' ? '✓' : c.state === 'assumed' ? '~' : c.state === 'na' ? '–' : '○' };
+  });
+}
+
+/** The answer chips are only offered on the leader's LAST message, and only while nobody has replied yet. */
+export function chipsFor(messages) {
+  // a talk with one teammate (@mention) does not take the leader's answer chips away
+  const own = (messages || []).filter((m) => !m.agent);
+  const last = own[own.length - 1];
+  return last && last.role === 'leader' && Array.isArray(last.options) && last.options.length ? { id: last.id, options: last.options, multi: !!last.multi } : null;
+}
+
+/** Chat text for a multi-pick: the chosen labels in the order they were offered. */
+export function joinChoices(options, chosen) {
+  return options.map((o) => o.label).filter((l) => chosen.includes(l)).join(', ');
+}
+
+/** The few events worth a line in the chat while the team works. */
+const FEED_TYPES = new Set(['step_started', 'step_done', 'step_blocked', 'step_failed', 'review_revise', 'files_saved', 'waiting_for_you', 'milestone_ready', 'finished', 'needs_attention', 'started', 'plan_ready']);
+export function feedEvents(events, limit = 5) {
+  return (events || []).filter((e) => FEED_TYPES.has(e.type)).slice(-limit);
+}
+
 /** Board columns on the team's Board tab, in order. */
 export const BOARD_COLUMNS = [
   { key: 'waiting', label: 'Waiting' },

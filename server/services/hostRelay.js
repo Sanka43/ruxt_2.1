@@ -7,7 +7,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 const token = randomBytes(24).toString('hex');
 
 export function relayEnv(agentSlug) {
-  const port = process.env.PORT || 1234;
+  const port = process.env.PORT || 8081;
   return {
     RUXT_APPROVAL_URL: `http://127.0.0.1:${port}/api/tool-approvals/relay`,
     RUXT_REGISTER_URL: `http://127.0.0.1:${port}/api/browser-live/register`,

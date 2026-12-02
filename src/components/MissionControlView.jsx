@@ -136,7 +136,7 @@ function DecisionButtons({ gate, busy, note, onDecide }) {
   );
 }
 
-function PlanCard({ mission, approval, busy, onDecide }) {
+export function PlanCard({ mission, approval, busy, onDecide }) {
   const p = approval.payload || {};
   const [note, setNote] = useState('');
   return (
@@ -162,7 +162,7 @@ function PlanCard({ mission, approval, busy, onDecide }) {
   );
 }
 
-function QuestionsCard({ mission, busy, onAnswer }) {
+export function QuestionsCard({ mission, busy, onAnswer }) {
   const [answers, setAnswers] = useState(() => (mission.questions || []).map(() => ''));
   return (
     <section className={`${card} p-4 space-y-3 border-amber-500/50`} aria-label="The leader has questions">
@@ -182,7 +182,7 @@ function QuestionsCard({ mission, busy, onAnswer }) {
 
 // ───────────────────────── gates 2, review, 3 ─────────────────────────
 
-function ApprovalCard({ mission, approval, busy, onDecide }) {
+export function ApprovalCard({ mission, approval, busy, onDecide }) {
   const p = approval.payload || {};
   const [note, setNote] = useState('');
   const [redo, setRedo] = useState([]);
@@ -237,7 +237,7 @@ function ApprovalCard({ mission, approval, busy, onDecide }) {
   );
 }
 
-function downloadReport(mission) {
+export function downloadReport(mission) {
   const blob = new Blob([buildReportMarkdown(mission)], { type: 'text/markdown' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -248,7 +248,7 @@ function downloadReport(mission) {
 
 // ───────────────────────── steps + activity ─────────────────────────
 
-function StepRow({ step }) {
+export function StepRow({ step }) {
   const [open, setOpen] = useState(false);
   const info = stepInfo(step.status);
   return (
@@ -277,7 +277,7 @@ function StepRow({ step }) {
 }
 
 // Which AI did how much work, from /llm-stats (steps from the database, fallback failures since the server started)
-function LlmStatsCard({ refreshKey }) {
+export function LlmStatsCard({ refreshKey }) {
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState(null);
   useEffect(() => {
@@ -318,7 +318,7 @@ function LlmStatsCard({ refreshKey }) {
   );
 }
 
-function Activity({ events }) {
+export function Activity({ events }) {
   const [open, setOpen] = useState(false);
   return (
     <section className={`${card} p-3`}>
@@ -338,7 +338,7 @@ function Activity({ events }) {
 
 // ───────────────────────── files and the website ─────────────────────────
 
-function FilesCard({ mission }) {
+export function FilesCard({ mission }) {
   const ws = mission.workspace || { files: [], entry: null, dir: '' };
   const [preview, setPreview] = useState(false);
   if (!ws.files.length) return null;

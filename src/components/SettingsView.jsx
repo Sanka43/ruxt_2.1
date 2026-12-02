@@ -137,7 +137,7 @@ export const CATEGORY_GROUPS = [
   {
     title: 'DEVICES & SYSTEM',
     items: [
-      { id: 'network', name: 'Cloud Tunnel & Bridge', icon: Radio, badge: 'PORT 1234' },
+      { id: 'network', name: 'Cloud Tunnel & Bridge', icon: Radio, badge: 'PORT 8081' },
       { id: 'storage', name: 'SQLite Storage & WAL', icon: Database, badge: null },
       { id: 'diagnostics', name: 'System & Diagnostics', icon: Activity, badge: 'v2.0.0' },
       { id: 'updates', name: 'Software Updates', icon: Download, badge: 'AUTO' }
@@ -814,7 +814,7 @@ export default function SettingsView({
             </div>
             <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Port {localSettings.server_port || '1234'} • Local-First
+              Port {localSettings.server_port || '8081'} • Local-First
             </div>
           </div>
         </aside>
@@ -988,7 +988,7 @@ export default function SettingsView({
                   <div>
                     <h4 className="text-xs font-bold text-white">RuXt Web Hub Portal</h4>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Access the offline and cloud talent marketplace at <span className="font-mono text-indigo-300">skills.sh</span> or local port 1234.
+                      Access the offline and cloud talent marketplace at <span className="font-mono text-indigo-300">skills.sh</span> or local port 8081.
                     </p>
                   </div>
                 </div>
@@ -1662,12 +1662,12 @@ export default function SettingsView({
                     </label>
                     <input
                       type="text"
-                      value={localSettings.server_port || '1234'}
+                      value={localSettings.server_port || '8081'}
                       onChange={(e) => handleChange('server_port', e.target.value)}
-                      placeholder="1234"
+                      placeholder="8081"
                       className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono"
                     />
-                    <p className="text-[10px] text-slate-500 mt-1">Default local port is 1234.</p>
+                    <p className="text-[10px] text-slate-500 mt-1">Default local port is 8081.</p>
                   </div>
 
                   <div>

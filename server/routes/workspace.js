@@ -15,7 +15,7 @@ router.get('/status', (req, res) => {
     version: '2.1.0',
     mode: process.env.NODE_ENV || 'production',
     uptime: process.uptime(),
-    port: Number(process.env.PORT) || 1234,
+    port: Number(process.env.PORT) || 8081,
     platform: process.platform,
     arch: process.arch
   });

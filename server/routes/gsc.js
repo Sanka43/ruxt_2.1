@@ -338,7 +338,7 @@ router.get('/traffic/beacon.js', (req, res) => {
   res.send(`
     (function() {
       try {
-        var endpoint = window.RUXT_BEACON_URL || (location.protocol + '//' + location.hostname + ':1234/api/gsc/traffic/beacon');
+        var endpoint = window.RUXT_BEACON_URL || (location.protocol + '//' + location.hostname + ':8081/api/gsc/traffic/beacon');
         var payload = {
           site_url: location.origin,
           page_url: location.pathname + location.search,

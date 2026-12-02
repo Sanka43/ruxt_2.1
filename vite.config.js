@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   server: {
-    port: 5173,
+    port: 8080,
     watch: {
       usePolling: true,
       interval: 1000,
@@ -13,15 +13,15 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:1234',
+        target: 'http://localhost:8081',
         changeOrigin: true
       },
       '/agent-avatars': {
-        target: 'http://localhost:1234',
+        target: 'http://localhost:8081',
         changeOrigin: true
       },
       '/agents': {
-        target: 'http://localhost:1234',
+        target: 'http://localhost:8081',
         changeOrigin: true
       }
     }

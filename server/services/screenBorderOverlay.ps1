@@ -78,7 +78,7 @@ public class ScreenBorderForm : Form {
             if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
                 // Trigger backend abort
                 try {
-                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:1234/api/desktop/abort-active");
+                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8081/api/desktop/abort-active");
                     request.Method = "POST";
                     request.Timeout = 1000;
                     request.ContentLength = 0;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel, BOARD_COLUMNS, boardColumnOf, groupBoard, teamActivityLabel, agentStateInfo, QUICK_QUESTIONS, versionsInfo
+  workspaceUrl, statusInfo, stepInfo, isLive, isTerminal, controlsFor, dependsLabel, progressOf, attentionOf, GATE_OPTIONS, buildReportMarkdown, timeLabel, BOARD_COLUMNS, boardColumnOf, groupBoard, teamActivityLabel, agentStateInfo, QUICK_QUESTIONS, versionsInfo, coverageRows, chipsFor, joinChoices, feedEvents
 } from '../../../src/lib/missionUi.js';
 
 test('every server status has a friendly label; unknown ones do not crash', () => {
@@ -110,6 +110,30 @@ test('teammate states, quick questions and versions', () => {
   assert.deepEqual(v.map((x) => [x.current, x.active]), [[false, false], [true, true]]);
   assert.deepEqual(versionsInfo(null), []);
   assert.deepEqual(versionsInfo({ id: 'a' }), []);
+});
+
+test('the project idea card, answer chips and chat feed helpers', () => {
+  const rows = coverageRows({ goal: { state: 'known', value: 'A timer' }, tech: { state: 'assumed', value: 'HTML' }, style: { state: 'na' } });
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.filter((r) => r.state !== 'unknown').map((r) => [r.key, r.mark]), [['goal', '✓'], ['tech', '~'], ['style', '–']]);
+  assert.equal(rows.find((r) => r.key === 'success').mark, '○');
+  assert.equal(coverageRows(null).length, 7);
+
+  const opts = [{ label: 'Dark', action: 'reply' }, { label: 'Light', action: 'reply' }, { label: 'Auto', action: 'reply' }];
+  // chips belong to the leader's last message only; once the user replies they are gone
+  assert.equal(chipsFor([{ id: 1, role: 'leader', options: opts }]).options.length, 3);
+  assert.equal(chipsFor([{ id: 1, role: 'leader', options: opts }, { id: 2, role: 'user' }]), null);
+  assert.equal(chipsFor([{ id: 1, role: 'leader', options: [] }]), null);
+  assert.equal(chipsFor([]), null);
+  assert.equal(chipsFor([{ id: 1, role: 'leader', options: opts }, { id: 2, role: 'user', agent: 'julian' }, { id: 3, role: 'agent', agent: 'julian' }]).options.length, 3, 'a teammate chat keeps the leader chips');
+  assert.equal(chipsFor([{ id: 3, role: 'leader', options: opts, multi: true }]).multi, true);
+  // a multi pick keeps the order the leader offered, whatever order the user clicked
+  assert.equal(joinChoices(opts, ['Auto', 'Dark']), 'Dark, Auto');
+
+  const ev = (type, i) => ({ id: i, type, message: type });
+  assert.deepEqual(feedEvents([ev('created', 1), ev('step_done', 2), ev('review_started', 3), ev('finished', 4)]).map((e) => e.type), ['step_done', 'finished']);
+  assert.equal(feedEvents(Array.from({ length: 20 }, (_, i) => ev('step_done', i)), 5).length, 5);
+  assert.deepEqual(feedEvents(null), []);
 });
 
 test('file links are encoded per segment so folders keep working', () => {
